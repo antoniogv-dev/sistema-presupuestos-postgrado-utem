@@ -14,6 +14,7 @@ const items = [
   ["/planes-anuales", "Planes anuales", "calendar"],
   ["/seguimiento", "Seguimiento de programas", "check"],
   ["/consolidado", "Consolidado", "chart"],
+  ["/doctorados", "Doctorados", "academic"],
   ["/parametros", "Parámetros generales", "sliders"],
   ["/versiones", "Versiones y aprobaciones", "check"],
   ["/importar-exportar", "Importar y exportar", "transfer"],
