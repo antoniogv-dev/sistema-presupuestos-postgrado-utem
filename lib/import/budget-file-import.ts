@@ -22,11 +22,14 @@ export interface ImportedExternalIncome {
   note?: string;
 }
 
+import type { AnnualSourceFlow } from "./approved-flow-reconciliation";
+
 export interface ImportedBudgetAnalysis {
   fileName: string;
   format: "xlsx" | "csv" | "json";
   sheetNames: string[];
   confidence: number;
+  annualSourceFlows?: AnnualSourceFlow[];
   programCode?: string;
   programName?: string;
   cohortName?: string;
@@ -671,8 +674,33 @@ export function pendingImportedBudgetFields(analysis: ImportedBudgetAnalysis): s
   return pending;
 }
 
+function readAnnualSourceFlows(sheets: SheetMatrix[]): AnnualSourceFlow[] {
+  // Read cached Excel values, not recalculated model assumptions or subtotal rows.
+  const matches: AnnualSourceFlow[][] = [];
+  for (const sheet of sheets) {
+    if (!/^(flujo total|flujo presupuestario|presupuesto completo|flujo de caja)$/.test(normalize(sheet.name))) continue;
+    const headerIndex = sheet.rows.findIndex((row) => row.some((value) => /^(detalle|conceptos?)$/.test(normalize(value))) && row.filter((value) => /^(20\d{2})$/.test(String(value ?? "").trim())).length > 0);
+    if (headerIndex < 0) continue;
+    const years = sheet.rows[headerIndex].flatMap((value, column) => /^20\d{2}$/.test(String(value ?? "").trim()) ? [{ year: Number(value), column }] : []);
+    if (new Set(years.map(({ year }) => year)).size !== years.length) continue;
+    const rows = sheet.rows.slice(headerIndex + 1);
+    const find = (pattern: RegExp) => rows.filter((row) => pattern.test(normalize(row[0])));
+    const income = find(/^(ingresos|ingresos total(?:es)?|total ingresos)$/);
+    const costs = find(/^(total costos(?: y gastos)?|total egresos)$/);
+    const net = find(/^(flujo de caja neto|flujo neto|resultado economico)$/);
+    if (income.length !== 1 || costs.length !== 1 || net.length !== 1) continue;
+    const parsed = years.flatMap(({ year, column }) => {
+      const i = numberValue(income[0][column]), c = numberValue(costs[0][column]), n = numberValue(net[0][column]);
+      return i == null || c == null || n == null ? [] : [{ year, income: i, costs: Math.abs(c), net: n }];
+    });
+    if (parsed.length === years.length) matches.push(parsed);
+  }
+  return matches.length === 1 ? matches[0] : [];
+}
+
 function analyzeSheets(fileName: string, format: ImportedBudgetAnalysis["format"], sheets: SheetMatrix[]): ImportedBudgetAnalysis {
   const analysis = makeAnalysis(fileName, format, sheets.map((sheet) => sheet.name));
+  analysis.annualSourceFlows = readAnnualSourceFlows(sheets);
   let exact = false;
   for (const sheet of sheets) if (normalize(sheet.name).includes("parametros completos")) exact = analyzeParameterRows(analysis, sheet) || exact;
   if (!exact) {
