@@ -12,7 +12,7 @@ import { normalizeInstitutionalEnrollmentBilling } from "./institutional-budget-
 import { extendInstitutionalStaffProration } from "./institutional-budget-staff-multiyear";
 import { alignInstitutionalBreakEvenFormula } from "./institutional-budget-break-even-formula";
 import { institutionalBudgetForExport, normalizeInstitutionalProgramTotalTuition } from "./institutional-budget-program-total";
-import { buildFinancialNarrative, buildHistoricalCohortSnapshots } from "./financial-narrative";
+import { buildFinancialNarrative } from "./financial-narrative";
 import { createBudgetMemorandumDocx } from "./memorandum";
 
 function slug(value: string): string {
@@ -176,15 +176,17 @@ export async function downloadBudgetPdf(
   budget: CohortBudget,
   result: BudgetResult,
   parameters: InstitutionalParameters,
-  allBudgets: CohortBudget[] = [],
+  _allBudgets: CohortBudget[] = [],
 ) {
   const report = buildFinancialReport(budget, result);
   const completeParameterReport = buildParameterReport(budget, result, parameters);
   const parameterReport = compactParameterReportForPdf(completeParameterReport);
   const image = await loadBudgetPdfCover();
   const cover = { ...image, title: budget.program.name, subtitle: `Versión ${budget.programVersionLabel}\nCohorte ${budget.startYear}-${budget.startSemester}S` };
-  const history = buildHistoricalCohortSnapshots(budget, allBudgets, parameters);
-  const narrative = buildFinancialNarrative(budget, result, parameters, history);
+  // Por ahora, el informe se limita a la cohorte formulada.
+  // La comparación histórica se conserva en financial-narrative.ts para una fase posterior.
+  const fullNarrative = buildFinancialNarrative(budget, result, parameters);
+  const narrative = { title: fullNarrative.title, sections: fullNarrative.sections.slice(0, 4) };
   download(createFinancialReportPdf(report, parameterReport, cover, narrative), "application/pdf", humanBudgetFilename(budget, "pdf"));
 }
 
