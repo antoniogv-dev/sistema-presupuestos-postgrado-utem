@@ -47,7 +47,7 @@ export function parseApprovedFlowText(text: string): AnnualSourceFlow[] {
   const candidates: AnnualSourceFlow[][] = [];
   for (let index = 0; index < lines.length; index++) {
     const heading = lines[index];
-    if (!/^(?:(?:DETALLE|CONCEPTO[S]?)\s+)?20\d{2}(?:\s+20\d{2})+$/i.test(heading)) continue;
+    if (!/^(?:(?:DETALLE|CONCEPTO[S]?)\s+)?20\d{2}(?:\s+20\d{2})*$/i.test(heading)) continue;
     const years = (heading.match(/20\d{2}/g) ?? []).map(Number);
     if (new Set(years).size !== years.length) continue;
     const values: Partial<Record<"income" | "costs" | "net", number[]>> = {};
