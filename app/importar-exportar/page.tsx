@@ -414,15 +414,30 @@ export default function ImportExportPage() {
         }
       }
 
+      let memoValidationIssue = "";
+      if (historicalImport) {
+        if (!approvedFlows.length) {
+          memoValidationIssue = "Falta reconocer los totales oficiales del memorándum.";
+        } else if (!detailIssue) {
+          try {
+            const persisted = toBudget(await responseBody<ApiBudgetRecord>(await fetch(`/api/budgets/${created.id}`, { cache: "no-store" })));
+            const model = calculateBudget(persisted, parameters).annualFlows.map((flow) => ({ year: flow.year, income: flow.totalIncome, costs: flow.totalExpenses, net: flow.netFlow }));
+            const differences = reconcileAnnualSourceFlows(model, approvedFlows).filter((row) => !row.balanced || Math.round(row.incomeDifference ?? 0) !== 0 || Math.round(row.costDifference ?? 0) !== 0 || Math.round(row.netDifference ?? 0) !== 0);
+            if (differences.length) memoValidationIssue = `La formulación aún no reproduce el memorándum en ${differences.map((row) => row.year).join(", ")}. Ajuste las partidas de origen y vuelva a verificar antes de aprobar.`;
+          } catch {
+            memoValidationIssue = "No se pudo verificar el presupuesto persistido contra los totales oficiales.";
+          }
+        }
+      }
       await load();
       setSelectedId(created.id);
       const baseMessage = pendingFields.length
         ? `Presupuesto importado como Borrador con información parcial. Se reconocieron ${analysis.recognized.length} variables. Pendiente de completar: ${pendingFields.join(", ")}.`
         : `Presupuesto importado como Borrador. Se reconocieron ${analysis.recognized.length} variables; revise el nuevo presupuesto antes de guardarlo o enviarlo a flujo de aprobación.`;
-      showMessage(detailIssue
+      showMessage((detailIssue
         ? `${baseMessage} El Borrador fue creado correctamente, aunque parte del detalle automático requiere revisión: ${detailIssue}.`
-        : baseMessage,
-      detailIssue || pendingFields.length ? "warning" : "info");
+        : baseMessage) + (memoValidationIssue ? " " + memoValidationIssue : ""),
+      detailIssue || pendingFields.length || memoValidationIssue ? "warning" : "info");
     } catch (reason) {
       const detail = reason instanceof Error ? reason.message : "No fue posible crear el presupuesto importado.";
       showMessage(
