@@ -10,6 +10,7 @@ import type { BudgetAnnualOverride, CohortBudget, InstitutionalParameters, Progr
 import { institutionalParameters as fallbackParameters } from "@/lib/demo-data";
 import { downloadAuditCsv, downloadBudgetMemorandum, downloadBudgetPdf, downloadBudgetXlsx, downloadConsolidationCsv, downloadConsolidationXlsx } from "@/lib/export/download";
 import { analyzeBudgetFile, pendingImportedBudgetFields, type ImportedBudgetAnalysis } from "@/lib/import/budget-file-import";
+import { parseApprovedFlowText, reconcileAnnualSourceFlows } from "@/lib/import/approved-flow-reconciliation";
 import type { ApiBudgetRecord, ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
 import { responseBody, toBudget, toProgram } from "@/lib/mappers/budget-api";
 import { buildDashboardOffer2027 } from "@/lib/integrations/dashboard-offer-2027";
@@ -162,6 +163,10 @@ export default function ImportExportPage() {
   const [memoNumber, setMemoNumber] = useState("");
   const [memoDate, setMemoDate] = useState("");
   const [memoReference, setMemoReference] = useState("");
+  const [memoFlowText, setMemoFlowText] = useState("");
+  const approvedFlows = useMemo(() => parseApprovedFlowText(memoFlowText), [memoFlowText]);
+  const reconciliation = useMemo(() => reconcileAnnualSourceFlows(analysis?.annualSourceFlows ?? [], approvedFlows), [analysis, approvedFlows]);
+  const sourceMoney = (value?: number) => value === undefined ? "No reconocido" : "$ " + Math.round(value).toLocaleString("es-CL");
 
   function exportDashboardOffer2027() {
     const payload = buildDashboardOffer2027(budgets, parameters);
@@ -243,6 +248,7 @@ export default function ImportExportPage() {
     try {
       const next = await analyzeBudgetFile(file);
       setAnalysis(next);
+      setMemoFlowText("");
       setConfirmedYear(next.startYear ? String(next.startYear) : "");
       setConfirmedSemester(next.startSemester === 2 ? "2" : "1");
       setConfirmedVersion(next.programVersionLabel ?? "");
@@ -291,7 +297,8 @@ export default function ImportExportPage() {
         cohortName: `${program.code} ${historicalYear}-${confirmedSemester}S`,
       } : analysis;
       const prepared = prepareImportedBudget(sourceAnalysis, program, parameters);
-      const provenance = historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.` : "";
+      const comparisonNote = historicalImport && reconciliation.length ? ` Conciliación de totales de origen: ${JSON.stringify(reconciliation)}. Los valores del memorándum no se aplican automáticamente; requieren ajustar y validar el modelo.` : "";
+      const provenance = historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}` : "";
       const pendingNote = pendingFields.length
         ? ` Campos pendientes de completar: ${pendingFields.join(", ")}.`
         : "";
@@ -439,12 +446,19 @@ export default function ImportExportPage() {
             <label>Fecha del memorándum<input type="date" value={memoDate} onChange={(event) => setMemoDate(event.target.value)} /></label>
             <label>Referencia o enlace al respaldo<input value={memoReference} maxLength={500} onChange={(event) => setMemoReference(event.target.value)} /></label>
           </div>}
+          {historicalImport && <div className="notice info">
+            <label>Tabla de flujo del memorándum aprobado<textarea rows={6} value={memoFlowText} onChange={(event) => setMemoFlowText(event.target.value)} placeholder={"Copie desde el PDF los años y las filas INGRESOS, TOTAL COSTOS y FLUJO DE CAJA NETO."} /></label>
+            <p>El reconocimiento de texto es un control de conciliación, no una validación de firma ni una aprobación automática. Los valores faltantes deben revisarse antes de aprobar el presupuesto.</p>
+            {memoFlowText.trim() && !approvedFlows.length && <p>No fue posible identificar una tabla inequívoca. Revise la estructura copiada.</p>}
+            {!!reconciliation.length && <div className="table-wrap"><table className="data-table"><thead><tr><th>Año</th><th>Ingresos Excel</th><th>Ingresos VRAF</th><th>Costos Excel</th><th>Costos VRAF</th><th>Flujo Excel</th><th>Flujo VRAF</th><th>Diferencia flujo</th></tr></thead><tbody>{reconciliation.map((row) => <tr key={row.year}><th>{row.year}</th><td>{sourceMoney(row.excel?.income)}</td><td>{sourceMoney(row.approved?.income)}</td><td>{sourceMoney(row.excel?.costs)}</td><td>{sourceMoney(row.approved?.costs)}</td><td>{sourceMoney(row.excel?.net)}</td><td>{sourceMoney(row.approved?.net)}</td><td>{sourceMoney(row.netDifference)}</td></tr>)}</tbody></table></div>}
+            {reconciliation.some((row) => !row.balanced) && <p>Advertencia: existen años sin respaldo completo o con diferencias aritméticas en los totales de origen.</p>}
+          </div>}
           {analysis.inferences.length ? <div className="notice info"><strong>Datos inferidos automáticamente</strong><ul>{analysis.inferences.map((inference) => <li key={inference}>{inference}</li>)}</ul></div> : null}
           {importWarnings.length ? <div className="notice warning"><strong>Revisión requerida, pero la importación no se bloquea</strong><ul>{importWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul><p>Puede crear el presupuesto igualmente. Se guardará como <strong>Borrador</strong> y los datos no identificados quedarán señalados para completarlos posteriormente.</p></div> : <div className="notice success"><p>Los campos esenciales o resolubles fueron identificados. El presupuesto se crea como Borrador para revisión humana.</p></div>}
           {importPendingFields.length ? <div className="notice info"><strong>Pendientes que quedarán marcados en el Borrador</strong><p>{importPendingFields.join(" · ")}</p><small>Si no fueron detectados, el sistema utiliza valores provisionales técnicamente válidos para permitir la importación: 0 estudiantes, duración oficial del programa y 1S cuando corresponda.</small></div> : null}
           <div className="table-wrap import-preview-table"><table className="data-table"><thead><tr><th>Variable reconocida</th><th>Periodo</th><th>Valor</th><th>Origen</th></tr></thead><tbody>{analysis.recognized.slice(0, 120).map((item, index) => <tr key={`${item.field}-${item.period}-${index}`}><td>{item.field}</td><td>{item.period}</td><td>{item.value}</td><td>{item.source}</td></tr>)}</tbody></table></div>
           {analysis.recognized.length > 120 ? <p className="muted">Se muestran las primeras 120 variables de {analysis.recognized.length} reconocidas.</p> : null}
-          <div className="workspace-actions"><button className="button primary" type="button" disabled={importing || !importProgramId || !identity} onClick={() => void persistImportedBudget()}>{importing ? "Creando borrador…" : importPendingFields.length ? "Importar como borrador con pendientes" : "Crear presupuesto importado"}</button><button className="button secondary" type="button" disabled={importing} onClick={() => { setAnalysis(null); setImportProgramId(""); setHistoricalImport(false); setConfirmedYear(""); setConfirmedSemester("1"); setConfirmedVersion(""); setMemoNumber(""); setMemoDate(""); setMemoReference(""); showMessage(""); }}>Descartar análisis</button></div>
+          <div className="workspace-actions"><button className="button primary" type="button" disabled={importing || !importProgramId || !identity} onClick={() => void persistImportedBudget()}>{importing ? "Creando borrador…" : importPendingFields.length ? "Importar como borrador con pendientes" : "Crear presupuesto importado"}</button><button className="button secondary" type="button" disabled={importing} onClick={() => { setAnalysis(null); setImportProgramId(""); setHistoricalImport(false); setConfirmedYear(""); setConfirmedSemester("1"); setConfirmedVersion(""); setMemoNumber(""); setMemoDate(""); setMemoReference(""); setMemoFlowText(""); showMessage(""); }}>Descartar análisis</button></div>
         </div> : null}
 
         <div className="notice info"><strong>Reconocimiento adaptable</strong><p>El motor usa nombres y estructura de las hojas, no una única posición fija de celdas. El presupuesto de ejemplo que usted suba servirá para ampliar los alias y reglas específicas sin cambiar este flujo de importación.</p></div>
