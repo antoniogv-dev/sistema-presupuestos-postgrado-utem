@@ -150,10 +150,26 @@ export async function downloadBudgetXlsx(
 }
 
 async function loadBudgetPdfCover() {
-  const response = await fetch("/Portada2026.jpg", { cache: "force-cache" });
+  const response = await fetch("/Portada2026.jpg?v=20261201", { cache: "no-store" });
   if (!response.ok) throw new Error("No fue posible cargar la portada institucional del PDF.");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return { jpegBytes: bytes, imageWidth: 912, imageHeight: 1168 };
+  const blob = await response.blob();
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    let backgroundColor: readonly [number, number, number] | undefined;
+    if (context) {
+      // Toma el color del borde superior para extender la portada sin recortarla.
+      context.drawImage(bitmap, Math.floor(bitmap.width / 2), 0, 1, 1, 0, 0, 1, 1);
+      const pixel = context.getImageData(0, 0, 1, 1).data;
+      backgroundColor = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
+    }
+    return { jpegBytes: bytes, imageWidth: bitmap.width, imageHeight: bitmap.height, backgroundColor };
+  } finally {
+    bitmap.close();
+  }
 }
 
 export async function downloadBudgetPdf(
