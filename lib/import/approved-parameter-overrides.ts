@@ -40,6 +40,10 @@ export function applyApprovedParameters(
   semesterInput: SemesterMemoInput,
 ) {
   const changes: MemoParameterChange[] = [];
+  const annualKeys = new Set(annual.flatMap((row) => approvedAnnualFields.map((field) => row.year + ":" + field.key)));
+  const semesterKeys = new Set(semesters.flatMap((row) => approvedSemesterFields.map((field) => row.year + "-" + row.semester + "S:" + field.key)));
+  for (const [key, raw] of Object.entries(annualInput)) if (raw.trim() && !annualKeys.has(key)) throw new Error("Parámetro aprobado fuera del horizonte o sin anualidad base: " + key);
+  for (const [key, raw] of Object.entries(semesterInput)) if (raw.trim() && !semesterKeys.has(key)) throw new Error("Parámetro aprobado fuera del horizonte: " + key);
   const annualOverrides = annual.map((row) => {
     const next = { ...row };
     for (const field of approvedAnnualFields) {
