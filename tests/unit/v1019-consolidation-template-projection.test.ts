@@ -24,6 +24,21 @@ describe("v10.19 consolidación institucional por estado", () => {
     expect(selected.every((budget) => budget.status === "Aprobado")).toBe(true);
   });
 
+  it("distingue el consolidado aprobado de las distintas cohortes del mismo programa", () => {
+    const seed = demoBudgets.find((budget) => budget.status === "Aprobado")!;
+    const first = { ...structuredClone(seed), id: "historical-2026", programVersionLabel: "3", startYear: 2026, status: "Aprobado" as const };
+    const second = { ...structuredClone(seed), id: "new-2027", programVersionLabel: "4", startYear: 2027, status: "En revisión" as const };
+    const third = { ...structuredClone(seed), id: "draft-2028", programVersionLabel: "5", startYear: 2028, status: "Borrador" as const };
+    const budgets = [first, second, third];
+    const groups = buildConsolidationGroups(budgets, institutionalParameters);
+    const approved = groups.find((group) => group.id === `program-approved-${seed.program.id}`)!;
+    const active = groups.find((group) => group.id === `program-${seed.program.id}`)!;
+    expect(approved.budgetCount).toBe(1);
+    expect(active.budgetCount).toBe(2);
+    expect(budgetsForConsolidationGroup(budgets, approved).map((budget) => budget.id)).toEqual(["historical-2026"]);
+    expect(budgetsForConsolidationGroup(budgets, active).map((budget) => budget.id)).toEqual(["historical-2026", "new-2027"]);
+  });
+
   it("los consolidados por programa tampoco suman borradores", () => {
     const groups = buildConsolidationGroups(demoBudgets, institutionalParameters);
     const mgp = groups.find((group) => group.id === "program-mgp");
