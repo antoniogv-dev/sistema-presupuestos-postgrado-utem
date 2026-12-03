@@ -20,6 +20,7 @@ export interface PdfCover {
   imageHeight: number;
   title: string;
   subtitle: string;
+  backgroundColor?: PdfColor;
 }
 
 const COLORS: Record<string, PdfColor> = {
@@ -240,8 +241,8 @@ function createCoverPageContent(cover: PdfCover): string {
   const imageX = (COVER_PAGE_WIDTH - drawWidth) / 2;
   const imageY = (COVER_PAGE_HEIGHT - drawHeight) / 2;
   const right = COVER_PAGE_WIDTH - 50;
-  const maxTitleWidth = 410;
-  const titleSize = cover.title.length > 70 ? 25 : cover.title.length > 48 ? 29 : cover.title.length > 30 ? 32 : 35;
+  const maxTitleWidth = 365;
+  const titleSize = cover.title.length > 70 ? 23 : cover.title.length > 48 ? 26 : cover.title.length > 30 ? 29 : 32;
   const titleLines = wrapText(cover.title, maxTitleWidth, titleSize);
   const subtitleLines = cover.subtitle
     .split("\n")
@@ -253,7 +254,8 @@ function createCoverPageContent(cover: PdfCover): string {
   const subtitleHeight = subtitleLines.length * 20;
   const blockHeight = titleHeight + 28 + subtitleHeight;
   let y = COVER_PAGE_HEIGHT * 0.56 + blockHeight / 2;
-  let content = rect(0, 0, COVER_PAGE_WIDTH, COVER_PAGE_HEIGHT, [0.015, 0.20, 0.50], [0.015, 0.20, 0.50]);
+  const background = cover.backgroundColor ?? [0.015, 0.20, 0.50];
+  let content = rect(0, 0, COVER_PAGE_WIDTH, COVER_PAGE_HEIGHT, background, background);
   content += `q ${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${imageX.toFixed(2)} ${imageY.toFixed(2)} cm /Im1 Do Q\n`;
 
   content += "1 1 1 rg\n";
@@ -272,48 +274,70 @@ function createCoverPageContent(cover: PdfCover): string {
 }
 
 
-function narrativeLines(section: NarrativeSection, width: number): Array<{ text: string; bold: boolean; gapAfter?: number }> {
-  const lines: Array<{ text: string; bold: boolean; gapAfter?: number }> = [];
-  for (const line of wrapText(section.heading, width, 10)) lines.push({ text: line, bold: true });
-  lines.push({ text: "", bold: false, gapAfter: 3 });
+const NARRATIVE_MARGIN = 50;
+const NARRATIVE_BODY_SIZE = 10;
+const NARRATIVE_LINE_HEIGHT = 14;
+const NARRATIVE_TOP = PAGE_HEIGHT - 116;
+const NARRATIVE_BOTTOM = 55;
+type NarrativeLine = { text: string; bold: boolean; height: number };
+
+function narrativeLines(section: NarrativeSection, width: number): NarrativeLine[] {
+  const lines: NarrativeLine[] = [];
+  for (const line of wrapText(section.heading, width, 11)) lines.push({ text: line, bold: true, height: 16 });
+  lines.push({ text: "", bold: false, height: 3 });
   for (const paragraph of section.paragraphs) {
-    for (const line of wrapText(paragraph, width, 8.5)) lines.push({ text: line, bold: false });
-    lines.push({ text: "", bold: false, gapAfter: 5 });
+    // Margen de seguridad para letras anchas en Helvetica.
+    for (const line of wrapText(paragraph, width * 0.88, NARRATIVE_BODY_SIZE)) lines.push({ text: line, bold: false, height: NARRATIVE_LINE_HEIGHT });
+    lines.push({ text: "", bold: false, height: 7 });
   }
+  lines.push({ text: "", bold: false, height: 4 });
   return lines;
 }
 
-function createNarrativePages(narrative: FinancialNarrative): string[][] {
-  const width = PAGE_WIDTH - MARGIN * 2;
-  const entries: Array<{ text: string; bold: boolean; gapAfter?: number }> = [];
-  narrative.sections.forEach((section) => entries.push(...narrativeLines(section, width)));
-  const pages: string[][] = [];
-  let current: string[] = [];
+function createNarrativePages(narrative: FinancialNarrative): NarrativeLine[][] {
+  const width = PAGE_WIDTH - NARRATIVE_MARGIN * 2;
+  const pages: NarrativeLine[][] = [];
+  let current: NarrativeLine[] = [];
   let used = 0;
-  const maxHeight = PAGE_HEIGHT - MARGIN * 2 - 65;
-  for (const entry of entries) {
-    const height = entry.text ? 12 : (entry.gapAfter ?? 4);
-    if (used + height > maxHeight && current.length) { pages.push(current); current = []; used = 0; }
-    current.push(`${entry.bold ? "B" : "R"}|${entry.text}`);
-    used += height;
+  const maxHeight = NARRATIVE_TOP - NARRATIVE_BOTTOM;
+  const nextPage = () => {
+    if (current.length) pages.push(current);
+    current = [];
+    used = 0;
+  };
+  for (const section of narrative.sections) {
+    const entries = narrativeLines(section, width);
+    const firstBodyIndex = entries.findIndex((entry) => !entry.bold && Boolean(entry.text));
+    const headingAndBodyHeight = entries.slice(0, firstBodyIndex + 2).reduce((total, entry) => total + entry.height, 0);
+    const sectionHeight = entries.reduce((total, entry) => total + entry.height, 0);
+    if (current.length && used + Math.min(sectionHeight, Math.max(headingAndBodyHeight, 70)) > maxHeight) nextPage();
+    for (const entry of entries) {
+      if (used + entry.height > maxHeight && current.length) nextPage();
+      if (!current.length && !entry.text) continue;
+      current.push(entry);
+      used += entry.height;
+    }
   }
-  if (current.length) pages.push(current);
+  nextPage();
   return pages;
 }
 
-function createNarrativePageContent(narrative: FinancialNarrative, lines: string[], page: number, totalPages: number): string {
-  let content = "";
-  content += drawText(narrative.title, MARGIN, PAGE_HEIGHT - MARGIN - 10, 16, true);
-  content += drawText("Relato descriptivo construido desde el presupuesto y las cohortes aprobadas disponibles en D1", MARGIN, PAGE_HEIGHT - MARGIN - 28, 8, false);
-  let y = PAGE_HEIGHT - MARGIN - 55;
-  for (const encoded of lines) {
-    const bold = encoded.startsWith("B|");
-    const text = encoded.slice(2);
-    if (!text) { y -= 5; continue; }
-    content += drawText(text, MARGIN, y, bold ? 10 : 8.5, bold);
-    y -= 12;
+function createNarrativePageContent(narrative: FinancialNarrative, lines: NarrativeLine[], page: number, totalPages: number): string {
+  let content = "0.08 0.16 0.30 rg\n";
+  content += drawText("UNIVERSIDAD TECNOLÓGICA METROPOLITANA", NARRATIVE_MARGIN, PAGE_HEIGHT - 43, 9, true);
+  content += drawText("Escuela de Postgrado | Vicerrectoría de Investigación y Postgrado", NARRATIVE_MARGIN, PAGE_HEIGHT - 57, 8, false);
+  content += `0.12 0.31 0.47 RG 0.8 w ${NARRATIVE_MARGIN} ${PAGE_HEIGHT - 67} m ${PAGE_WIDTH - NARRATIVE_MARGIN} ${PAGE_HEIGHT - 67} l S\n`;
+  content += "0 0 0 rg\n";
+  content += drawText(narrative.title, NARRATIVE_MARGIN, PAGE_HEIGHT - 87, 14, true);
+  let y = NARRATIVE_TOP;
+  for (const line of lines) {
+    if (line.text) content += drawText(line.text, NARRATIVE_MARGIN, y, line.bold ? 11 : NARRATIVE_BODY_SIZE, line.bold);
+    y -= line.height;
   }
-  content += drawRightText(`Página ${page} de ${totalPages}`, PAGE_WIDTH - MARGIN, 14, 7, false);
+  content += `0.72 0.78 0.86 RG 0.5 w ${NARRATIVE_MARGIN} 36 m ${PAGE_WIDTH - NARRATIVE_MARGIN} 36 l S\n`;
+  content += "0.20 0.25 0.33 rg\n";
+  content += drawText("Escuela de Postgrado - Proyección presupuestaria", NARRATIVE_MARGIN, 23, 8, false);
+  content += drawRightText(`Página ${page} de ${totalPages}`, PAGE_WIDTH - NARRATIVE_MARGIN, 23, 8, false);
   return content;
 }
 

@@ -160,16 +160,42 @@ export function buildFinancialNarrative(
   const groups = costGroups(result);
   const previous = history.at(-1);
 
+  const modality = budget.deliveryModality === "SEMIPRESENCIAL" ? "semipresencial" : budget.deliveryModality === "E_LEARNING" ? "e-learning" : "presencial";
   const pricingContext = budget.tuitionPricingMode === "PROGRAM_TOTAL"
-    ? `El precio académico se define como un arancel total del programa de ${money(budget.programTotalTuition ?? 0)}, distribuido presupuestariamente entre los semestres sin alterar dicho precio.`
-    : "La formulación conserva la estructura histórica de arancel anual.";
-  const antecedents = `La cohorte analizada corresponde a ${budget.program.name}, versión ${budget.programVersionLabel}, con inicio ${budget.startYear}-${budget.startSemester}S y una duración presupuestada de ${budget.durationSemesters} semestres (${periodText}). ${pricingContext} La formulación considera ${current.initialStudents} estudiante(s) inicialmente matriculados o proyectados y ${current.activeStudents} estudiante(s) vigentes en el último semestre presupuestado. El valor bruto de matrícula asciende a ${money(enrollmentGross)} durante el horizonte. Conforme al porcentaje de reconocimiento definido en la formulación, ${money(enrollmentRecognized)} se incorpora como ingreso del programa. Este ingreso no forma parte de la base de overhead.`;
-
-  const income = `Los ingresos brutos por aranceles alcanzan ${money(current.grossTuition)} para el ciclo completo. Sobre dicho monto se aplican becas y descuentos por ${money(current.discountsAndScholarships)} e incobrabilidad por ${money(current.badDebt)} (${formatPercent(badDebtRate)} aplicado en esta formulación). La matrícula reconocida aporta ${money(enrollmentRecognized)} a los ingresos del programa. Los ingresos extraordinarios calculados por estudiante u otras bases ascienden a ${money(externalIncome)}, mientras que el financiamiento institucional fijo registrado para el proyecto/programa alcanza ${money(institutionalFinancing)}. Como resultado, los ingresos netos presupuestados totalizan ${money(current.netIncome)}, equivalentes a ${moneyOrNA(current.incomePerStudent)} por estudiante inicial. El overhead se mantiene calculado exclusivamente sobre el arancel neto sujeto a cobro, sin incorporar matrícula reconocida ni financiamiento institucional. El detalle anual es: ${annualIncomeDetail(budget, result, parameters)}.`;
-
-  const costs = `Los costos totales del programa ascienden a ${money(groups.total)}, equivalentes a ${moneyOrNA(current.costPerStudent)} por estudiante inicial. De este total, ${money(groups.teaching)} corresponden a costos docentes, ${money(groups.academic)} a costos académicos asociados a guía o revisión de tesis, ${money(groups.administrative)} a costos administrativos y honorarios no académicos, y ${money(groups.marketing)} a difusión o captación. Los restantes ${money(groups.other)} corresponden a otros costos del modelo, incluyendo según corresponda gastos operacionales, becas y ayudas, equipamiento, overhead y otras partidas registradas.`;
-
-  const resultText = `La relación entre ingresos y costos determina un resultado económico de ${money(current.economicResult)} para la cohorte, equivalente a ${moneyOrNA(current.resultPerStudent)} por estudiante inicial. El margen económico asociado es ${pctOrNA(current.margin)}. Por año, el flujo se distribuye de la siguiente forma: ${result.annualFlows.map((flow) => `${flow.year}: ingresos ${money(flow.totalIncome)}, costos ${money(flow.totalExpenses)} y resultado ${money(flow.netFlow)}`).join("; ")}. El saldo final acumulado del horizonte es ${money(result.finalAccumulatedFlow)}.`;
+    ? `La estructura financiera contempla un arancel total del programa de ${money(budget.programTotalTuition ?? 0)}, distribuido entre los semestres según la formulación.`
+    : "La estructura de cobro considera arancel anual.";
+  const activeByYear = result.years.map((year) => {
+    const periods = budget.semesters.filter((semester) => semester.year === year);
+    return periods.length ? Math.max(...periods.map((semester) => semester.activeStudents)) : 0;
+  });
+  const studentDetail = result.years.map((year, index) => `${activeByYear[index]} en ${year}`).join("; ");
+  const antecedents = `La presente proyección presupuestaria corresponde a la versión ${budget.programVersionLabel} del programa ${budget.program.name} (${budget.program.code}), en modalidad ${modality}. Se considera el inicio de la cohorte en ${budget.startYear}-${budget.startSemester}S y una duración de ${budget.durationSemesters} semestres (${periodText}), conforme a la programación académica y presupuestaria registrada. La estimación contempla ${current.initialStudents} estudiantes al inicio, con la siguiente proyección de estudiantes activos por año: ${studentDetail}. Al término del ciclo se proyectan ${current.activeStudents} estudiantes. ${pricingContext}`;
+  const discounts = budget.discounts.filter((discount) => (discount.target ?? "TUITION") === "TUITION" && discount.students > 0 && discount.percentage > 0);
+  const discountDetail = discounts.length ? ` Los grupos de descuento de arancel registrados corresponden a ${discounts.map((discount) => `${discount.students} estudiantes con ${pct(discount.percentage)}`).join("; ")}. Los grupos pueden corresponder a distintos períodos, por lo que no representan necesariamente estudiantes distintos.` : "";
+  const incomeParts = [
+    `La proyección considera ingresos brutos por aranceles de ${money(current.grossTuition)} durante el ciclo completo, sobre los cuales se aplican becas y descuentos por ${money(current.discountsAndScholarships)} y una incobrabilidad estimada de ${pct(badDebtRate)}, equivalente a ${money(current.badDebt)}. La matrícula bruta proyectada alcanza ${money(enrollmentGross)}${enrollmentRecognized > 0 ? `, de los cuales se reconocen ${money(enrollmentRecognized)} como ingreso del programa` : ", sin reconocimiento como ingreso del programa"}.${discountDetail}`,
+    ...((externalIncome || institutionalFinancing) ? [`Se consideran, adicionalmente, ${money(externalIncome)} por otros ingresos y ${money(institutionalFinancing)} por financiamiento institucional.`] : []),
+    `Bajo estos supuestos, los ingresos efectivos proyectados ascienden a ${money(current.netIncome)}, equivalentes a ${moneyOrNA(current.incomePerStudent)} por estudiante inicial. El overhead institucional se aplica exclusivamente al arancel neto sujeto a cobro, excluyendo la matrícula reconocida y el financiamiento institucional.`,
+    `Detalle anual: ${annualIncomeDetail(budget, result, parameters)}.`,
+  ];
+  const costParts = [
+    `Por su parte, los costos y gastos del programa se estiman en ${money(groups.total)} para el ciclo completo, equivalentes a ${moneyOrNA(current.costPerStudent)} por estudiante inicial. Comprenden costos de docencia por ${money(groups.teaching)}, guía o revisión de tesis por ${money(groups.academic)}, honorarios no académicos por ${money(groups.administrative)}, difusión por ${money(groups.marketing)} y otros costos, incluidos los gastos operacionales y el overhead institucional, por ${money(groups.other)}.`,
+  ];
+  const allocationDetail = result.years.flatMap((year) => {
+    const override = resolvedAnnualOverrideForYear(budget, parameters, year);
+    const items: string[] = [];
+    if (override.directionProrated || override.directionAllocationRate < 0.999) items.push(`Dirección: ${pct(override.directionAllocationRate)}`);
+    if (override.assistanceProrated || override.assistanceAllocationRate < 0.999) items.push(`Asistencia: ${pct(override.assistanceAllocationRate)}`);
+    if (override.otherNonAcademicProrated || override.otherNonAcademicAllocationRate < 0.999) items.push(`otros honorarios no académicos: ${pct(override.otherNonAcademicAllocationRate)}`);
+    return items.length ? [`${year}: ${items.join(", ")}`] : [];
+  });
+  if (allocationDetail.length) costParts.push(`Se incorporan los prorrateos de honorarios no académicos registrados en la formulación (${allocationDetail.join("; ")}).`);
+  const balance = result.finalAccumulatedFlow;
+  const carryover = result.annualFlows[0]?.startingCarryover ?? 0;
+  const resultParts = [
+    `En virtud de los antecedentes expuestos, el resultado económico proyectado para el ciclo asciende a ${money(current.economicResult)}, con un margen de ${pctOrNA(current.margin)} y un resultado de ${moneyOrNA(current.resultPerStudent)} por estudiante inicial. El flujo anual se distribuye de la siguiente manera: ${result.annualFlows.map((flow) => `${flow.year}: ingresos ${money(flow.totalIncome)}, costos ${money(flow.totalExpenses)} y resultado ${money(flow.netFlow)}`).join("; ")}.`,
+    `${carryover !== 0 ? `La proyección incorpora un saldo inicial de ${money(carryover)}. ` : ""}El saldo final acumulado proyectado es ${balance > 0 ? "positivo" : balance < 0 ? "negativo" : "equilibrado"}, por ${money(Math.abs(balance))}. Estos resultados corresponden a los supuestos de la formulación y deberán actualizarse cuando se disponga de los antecedentes definitivos de matrícula y ejecución.`,
+  ];
 
   let comparison: string;
   let variations: string;
@@ -177,21 +203,21 @@ export function buildFinancialNarrative(
     comparison = `La cohorte actual registra ${current.initialStudents} estudiante(s), frente a ${previous.initialStudents} en ${previous.label.toLowerCase()}. Los ingresos netos alcanzan ${money(current.netIncome)}, comparados con ${money(previous.netIncome)}; el ingreso promedio por alumno pasa de ${moneyOrNA(previous.incomePerStudent)} a ${moneyOrNA(current.incomePerStudent)}. Los costos totales pasan de ${money(previous.totalExpenses)} a ${money(current.totalExpenses)}, mientras que el resultado económico cambia de ${money(previous.economicResult)} a ${money(current.economicResult)} y el margen económico de ${pctOrNA(previous.margin)} a ${pctOrNA(current.margin)}.`;
     variations = `Respecto de ${previous.label.toLowerCase()}, la matrícula varía en ${variationText(current.initialStudents, previous.initialStudents)}, los ingresos netos en ${variationText(current.netIncome, previous.netIncome)} y los costos totales en ${variationText(current.totalExpenses, previous.totalExpenses)}. El ingreso por alumno cambia de ${moneyOrNA(previous.incomePerStudent)} a ${moneyOrNA(current.incomePerStudent)}, el costo por alumno de ${moneyOrNA(previous.costPerStudent)} a ${moneyOrNA(current.costPerStudent)}, y el resultado económico de ${money(previous.economicResult)} a ${money(current.economicResult)}. Las becas y descuentos pasan de ${money(previous.discountsAndScholarships)} a ${money(current.discountsAndScholarships)}.`;
   } else {
-    comparison = "No existen cohortes anteriores aprobadas del mismo programa disponibles en D1 para efectuar una comparación histórica homogénea. Por esta razón, el análisis se limita a la cohorte actualmente formulada.";
-    variations = "Al no existir una cohorte anterior aprobada comparable, no se calculan variaciones intercohorte. Esta sección se completará automáticamente cuando el sistema disponga de una serie histórica aprobada del programa.";
+    comparison = "No se dispone de cohortes anteriores aprobadas del mismo programa que permitan una comparación histórica homogénea.";
+    variations = "No corresponde calcular variaciones entre cohortes en esta formulación.";
   }
 
   const evolution = history.length
     ? `La serie histórica disponible incorpora ${history.length} cohorte(s) anterior(es) aprobada(s) del mismo programa, más la cohorte actual. La tabla siguiente resume matriculados, ingresos netos, ingresos y costos por alumno, costos totales, resultado económico, margen y becas o descuentos para un máximo de cinco cohortes.`
-    : "No se genera tabla histórica porque no existen cohortes anteriores aprobadas comparables del mismo programa.";
+    : "Sin serie histórica comparable para presentar los indicadores.";
 
   return {
     title: "Análisis económico-financiero de la cohorte",
     sections: [
       { heading: "1. Antecedentes de la cohorte", paragraphs: [antecedents] },
-      { heading: "2. Ingresos de la cohorte", paragraphs: [income] },
-      { heading: "3. Costos del programa", paragraphs: [costs] },
-      { heading: "4. Resultado económico", paragraphs: [resultText] },
+      { heading: "2. Ingresos de la cohorte", paragraphs: incomeParts },
+      { heading: "3. Costos del programa", paragraphs: costParts },
+      { heading: "4. Resultado económico", paragraphs: resultParts },
       { heading: "5. Comparación con cohortes anteriores", paragraphs: [comparison] },
       { heading: "6. Evolución de los principales indicadores", paragraphs: [evolution] },
       { heading: "7. Variaciones entre cohortes", paragraphs: [variations] },

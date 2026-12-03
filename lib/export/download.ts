@@ -12,7 +12,7 @@ import { normalizeInstitutionalEnrollmentBilling } from "./institutional-budget-
 import { extendInstitutionalStaffProration } from "./institutional-budget-staff-multiyear";
 import { alignInstitutionalBreakEvenFormula } from "./institutional-budget-break-even-formula";
 import { institutionalBudgetForExport, normalizeInstitutionalProgramTotalTuition } from "./institutional-budget-program-total";
-import { buildFinancialNarrative, buildHistoricalCohortSnapshots } from "./financial-narrative";
+import { buildFinancialNarrative } from "./financial-narrative";
 import { createBudgetMemorandumDocx } from "./memorandum";
 
 function slug(value: string): string {
@@ -150,25 +150,43 @@ export async function downloadBudgetXlsx(
 }
 
 async function loadBudgetPdfCover() {
-  const response = await fetch("/Portada2026.jpg", { cache: "force-cache" });
+  const response = await fetch("/Portada2026.jpg?v=20261201", { cache: "no-store" });
   if (!response.ok) throw new Error("No fue posible cargar la portada institucional del PDF.");
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  return { jpegBytes: bytes, imageWidth: 912, imageHeight: 1168 };
+  const blob = await response.blob();
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const bitmap = await createImageBitmap(blob);
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    let backgroundColor: readonly [number, number, number] | undefined;
+    if (context) {
+      // Toma el color del borde superior para extender la portada sin recortarla.
+      context.drawImage(bitmap, Math.floor(bitmap.width / 2), 0, 1, 1, 0, 0, 1, 1);
+      const pixel = context.getImageData(0, 0, 1, 1).data;
+      backgroundColor = [pixel[0] / 255, pixel[1] / 255, pixel[2] / 255];
+    }
+    return { jpegBytes: bytes, imageWidth: bitmap.width, imageHeight: bitmap.height, backgroundColor };
+  } finally {
+    bitmap.close();
+  }
 }
 
 export async function downloadBudgetPdf(
   budget: CohortBudget,
   result: BudgetResult,
   parameters: InstitutionalParameters,
-  allBudgets: CohortBudget[] = [],
+  _allBudgets: CohortBudget[] = [],
 ) {
   const report = buildFinancialReport(budget, result);
   const completeParameterReport = buildParameterReport(budget, result, parameters);
   const parameterReport = compactParameterReportForPdf(completeParameterReport);
   const image = await loadBudgetPdfCover();
   const cover = { ...image, title: budget.program.name, subtitle: `Versión ${budget.programVersionLabel}\nCohorte ${budget.startYear}-${budget.startSemester}S` };
-  const history = buildHistoricalCohortSnapshots(budget, allBudgets, parameters);
-  const narrative = buildFinancialNarrative(budget, result, parameters, history);
+  // Por ahora, el informe se limita a la cohorte formulada.
+  // La comparación histórica se conserva en financial-narrative.ts para una fase posterior.
+  const fullNarrative = buildFinancialNarrative(budget, result, parameters);
+  const narrative = { title: fullNarrative.title, sections: fullNarrative.sections.slice(0, 4) };
   download(createFinancialReportPdf(report, parameterReport, cover, narrative), "application/pdf", humanBudgetFilename(budget, "pdf"));
 }
 
