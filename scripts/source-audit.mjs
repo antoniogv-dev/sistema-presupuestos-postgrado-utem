@@ -545,7 +545,7 @@ for (const marker of ["institutional-approved", "institutional-active", "ACTIVE_
   if (!consolidationV1019.includes(marker)) fail(`Consolidación v10.19: falta ${marker}.`);
 }
 const consolidationPageV1019 = await readFile(path.join(root, "app/consolidado/page.tsx"), "utf8");
-for (const marker of ["institutional-approved", "Borrador y Reemplazado nunca se suman", "Consolidado por programa (activos)"]) {
+for (const marker of ["institutional-approved", "Borrador y Reemplazado nunca se suman", "Consolidado por programa (activos o aprobados)"]) {
   if (!consolidationPageV1019.includes(marker)) fail(`Pantalla consolidado v10.19: falta ${marker}.`);
 }
 const annualProjectionV1019 = await readFile(path.join(root, "lib/templates/annual-projection.ts"), "utf8");

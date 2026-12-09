@@ -33,7 +33,7 @@ export function isBudgetEligibleForConsolidation(budget: CohortBudget, scope: Co
 export function budgetsForConsolidationGroup(budgets: CohortBudget[], group: Pick<ConsolidationGroup, "kind" | "id" | "programTypes" | "scope">): CohortBudget[] {
   return budgets.filter((budget) => {
     if (!isBudgetEligibleForConsolidation(budget, group.scope)) return false;
-    if (group.kind === "PROGRAM") return `program-${budget.program.id}` === group.id;
+    if (group.kind === "PROGRAM") return (group.scope === "APPROVED" ? `program-approved-${budget.program.id}` : `program-${budget.program.id}`) === group.id;
     return group.programTypes.includes(budget.program.type);
   });
 }
@@ -135,9 +135,13 @@ export function buildConsolidationGroups(budgets: CohortBudget[], parameters: In
 
   const programGroups = [...new Map(active.map((budget) => [budget.program.id, budget.program])).values()]
     .sort((a, b) => a.code.localeCompare(b.code, "es"))
-    .map((program) => {
+    .flatMap((program) => {
       const programBudgets = active.filter((budget) => budget.program.id === program.id);
-      return groupFromBudgets(`program-${program.id}`, `${program.code} · ${program.name}`, "PROGRAM", [program.type], "ACTIVE", programBudgets, parameters);
+      const approvedBudgets = approved.filter((budget) => budget.program.id === program.id);
+      return [
+        groupFromBudgets(`program-${program.id}`, `${program.code} · ${program.name} · Activos`, "PROGRAM", [program.type], "ACTIVE", programBudgets, parameters),
+        groupFromBudgets(`program-approved-${program.id}`, `${program.code} · ${program.name} · Aprobados`, "PROGRAM", [program.type], "APPROVED", approvedBudgets, parameters),
+      ];
     });
 
   const academic = active.filter((budget) => budget.program.type === "DOCTORADO" || budget.program.type === "MAGISTER_ACADEMICO");
