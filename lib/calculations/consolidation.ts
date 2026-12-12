@@ -41,7 +41,7 @@ export function budgetsForConsolidationGroup(budgets: CohortBudget[], group: Pic
 
 export function detectPotentialDuplicateCosts(budgets: CohortBudget[], selectedBudgetId?: string): DuplicateCostAlert[] {
   const groups = new Map<string, Array<{ budget: CohortBudget; item: BudgetItem }>>();
-  for (const budget of budgets.filter((candidate) => !candidate.deletedAt && candidate.alertPotentialDuplicates)) {
+  for (const budget of selectCohorts(budgets.map(b=>({...b,programId:b.program.id})),"WORK").selected.filter(candidate=>candidate.alertPotentialDuplicates)) {
     for (const item of budget.manualItems) {
       const key = `${budget.program.id}|${item.year}|${item.category}|${normalizedName(item.name)}`;
       const current = groups.get(key) ?? [];

@@ -52,7 +52,7 @@ function completeSemester(
 
 function cleanAnnualPatch(value: ImportedBudgetAnalysis["annualValues"][number] | undefined): Partial<BudgetAnnualOverride> {
   if (!value) return {};
-  return Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== "year" && typeof item === "number" && Number.isFinite(item))) as Partial<BudgetAnnualOverride>;
+  return Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== "year" && (typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))))) as Partial<BudgetAnnualOverride>;
 }
 
 const roundClp = (value: number) => Math.max(0, Math.round(Number.isFinite(value) ? value : 0));
@@ -345,17 +345,19 @@ export default function ImportExportPage() {
       if(mode==="NEW"&&duplicate&&!openingName.trim())throw new Error("Indique un nombre de apertura distinto, por ejemplo 2027-1S B.");
       if(mode==="NEW"&&duplicate&&!window.confirm("Ya existen aperturas con este inicio. Confirme que el archivo corresponde a una NUEVA cohorte independiente, no a una revisión."))return;
       const cohortLabel=mode==="REVISION"&&target?target.cohortName:openingName.trim()||basePrepared.cohortName;
-      const supportedCenters=Object.fromEntries(Object.entries(costCenters).filter(([,v])=>v.code.trim()&&v.evidence.trim()));
-      // Pilot guard: do not silently apply contemporary annual defaults to historical doctoral cohorts.
-      if (program.type === "DOCTORADO" && candidate.startYear < 2027) {
+      const supportedCenters={...(mode==="REVISION"?target?.historicalCostCenters??{}:{}),...Object.fromEntries(Object.entries(costCenters).filter(([,v])=>v.code.trim()&&v.evidence.trim()))};
+      if(sourceDigest&&current.some(b=>b.program.id===program.id&&b.notes?.includes(sourceDigest))&&!window.confirm("El archivo coincide con un origen ya registrado. Revise si corresponde importar una revisión o una nueva apertura. ¿Continuar de manera expresa?"))return;
+      // Historical cohorts of every program type require explicit values before importing.
+      if (candidate.startYear < 2027) {
         const years = getActiveYears(getActivePeriods(candidate.startYear, candidate.startSemester, basePrepared.durationSemesters));
-        const monetaryFields = ["annualTuition", "annualEnrollmentFee", "directTeachingHourValue", "maintenanceScholarshipMonthlyValue", "annualDirection", "annualAssistance", "thesisGuidancePerGraduatingStudent", "annualOperational", "annualSoftware", "annualDiffusion", "annualCongressesInternships"] as const;
+        const monetaryFields = ["annualTuition", "annualEnrollmentFee", "directTeachingHourValue", "synchronousTeachingHourValue", "asynchronousTeachingHourValue", "maintenanceScholarshipMonthlyValue", "annualDirection", "annualAssistance", "thesisGuidancePerGraduatingStudent", "annualOperational", "annualSoftware", "annualDiffusion", "annualCongressesInternships"] as const;
         const missing = years.flatMap(year => monetaryFields.filter(field => {
+          if(field==="maintenanceScholarshipMonthlyValue"&&program.type==="MAGISTER_PROFESIONAL")return false;
           const value = sourceAnalysis.annualValues.find(row => row.year === year)?.[field];
           const explicit = annualMemoInput[year + ":" + field]?.trim();
           const resolved = explicit ? Number(explicit) : value;
           return typeof resolved !== "number" || !Number.isFinite(resolved) || resolved < 0 ||
-            (["annualTuition", "annualEnrollmentFee", "maintenanceScholarshipMonthlyValue"].includes(field) && resolved === 0);
+            (["annualTuition", "annualEnrollmentFee", "maintenanceScholarshipMonthlyValue","synchronousTeachingHourValue","asynchronousTeachingHourValue"].includes(field) && resolved === 0);
         }).map(field => year + ": " + field));
         if (missing.length) throw new Error("Faltan parámetros históricos verificables o existen ceros que el motor actual reemplazaría por referencias: " + missing.join(", ") + ". Complete los datos en el archivo de origen o en el respaldo antes de importar.");
       }
@@ -368,7 +370,8 @@ export default function ImportExportPage() {
       const prepared = { ...basePrepared, cohortName:cohortLabel, annualOverrides: memoAdjustments.annualOverrides, semesters: memoAdjustments.semesters, enrollmentRecognitionRate: enrollmentRate };
       const adjustmentNote = historicalImport ? ` Parámetros expresos del memorándum aplicados con prioridad sobre el Excel: ${JSON.stringify({ annual: memoAdjustments.changes, initialStudents: approvedInitialStudents.trim() || null, enrollmentRecognitionPercent: approvedEnrollmentRecognition.trim() || null })}.` : "";
       const comparisonNote = historicalImport && reconciliation.length ? ` Conciliación de totales de origen: ${JSON.stringify(reconciliation)}. Los totales oficiales prevalecen; comprobar que el modelo ajustado reproduce dichos importes sin partidas de compensación.` : "";
-      const provenance = (sourceDigest ? ` SHA-256 del archivo original: ${sourceDigest}. Conservar el archivo original como respaldo externo.` : "") + (historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "");
+      const sourceTotalsNote=analysis.annualSourceFlows?.length?` Totales originales reconocidos (sin alterar): ${JSON.stringify(analysis.annualSourceFlows)}.`:"";
+      const provenance = sourceTotalsNote + (sourceDigest ? ` SHA-256 del archivo original: ${sourceDigest}. Conservar el archivo original como respaldo externo.` : "") + (historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "");
       const pendingNote = pendingFields.length
         ? ` Campos pendientes de completar: ${pendingFields.join(", ")}.`
         : "";
@@ -395,7 +398,7 @@ export default function ImportExportPage() {
           deliveryModality: prepared.deliveryModality,
           authorizedInitialCarryover: 0,
           includeAuthorizedCarryover: true,
-          normalizeSharedCosts: !historicalImport,
+          normalizeSharedCosts: !historicalImport && candidate.startYear>=2027,
           alertPotentialDuplicates: true,
           appliedTemplateId: null,
           appliedTemplateVersion: null,
@@ -418,7 +421,7 @@ export default function ImportExportPage() {
         annualOverrides: prepared.annualOverrides,
         authorizedInitialCarryover: 0,
         includeAuthorizedCarryover: true,
-        normalizeSharedCosts: !historicalImport,
+        normalizeSharedCosts: !historicalImport && candidate.startYear>=2027,
         alertPotentialDuplicates: true,
         notes: `Importado desde ${analysis.fileName}. Revise los parámetros antes de enviar a V°B°.${pendingNote}${provenance}`,
         changeNote: `Importación controlada desde ${analysis.fileName}`,

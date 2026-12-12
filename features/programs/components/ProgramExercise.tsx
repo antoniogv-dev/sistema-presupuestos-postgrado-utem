@@ -8,9 +8,9 @@ import { createExerciseWorkbook } from "@/lib/export/exercise-xlsx";
 import type { CohortBudget, InstitutionalParameters } from "@/lib/calculations/types";
 
 const centerName=(value:string)=>value===PENDING_COST_CENTER?"Pendiente de respaldo":value;
-export function ProgramExercise({budgets,parameters,programId="",programName,canImport,onImport}:{budgets:CohortBudget[];parameters:InstitutionalParameters;programId?:string;programName?:string;canImport?:boolean;onImport?:()=>void}){
+export function ProgramExercise({budgets,parameters,programId="",programName,canImport,onImport,initialScope="WORK"}:{budgets:CohortBudget[];parameters:InstitutionalParameters;programId?:string;programName?:string;canImport?:boolean;onImport?:()=>void;initialScope?:ExerciseScope}){
   const [year,setYear]=useState(2027);
-  const [scope,setScope]=useState<ExerciseScope>("WORK");
+  const [scope,setScope]=useState<ExerciseScope>(initialScope);
   const [center,setCenter]=useState("");
   const [history,setHistory]=useState(false);
   const [message,setMessage]=useState("");

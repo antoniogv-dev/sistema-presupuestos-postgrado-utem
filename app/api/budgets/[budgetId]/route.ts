@@ -227,6 +227,10 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (current.workflowStage !== "GESTION" || current.status === "APROBADO") throw new Error("INVALID_STAGE");
 
     if (input.programId && input.programId !== current.programId) throw new Error("PROGRAM_IMMUTABLE");
+    if(current.cohortId&&((input.startYear!==undefined&&input.startYear!==current.startYear)||(input.startSemester!==undefined&&input.startSemester!==current.startSemester))){
+      const siblings=await prisma.cohortBudget.count({where:{cohortId:current.cohortId}});
+      if(siblings>1)return Response.json({error:"No cambie el inicio de una cohorte con varias revisiones. Cree una apertura independiente o solicite corrección de identidad."},{status:409});
+    }
     const effectiveProgram = current.program;
 
     const { programId: ignoredProgramId, semesters, discounts, externalIncome, items, annualOverrides, sharedCourses, changeNote, ...header } = input;
