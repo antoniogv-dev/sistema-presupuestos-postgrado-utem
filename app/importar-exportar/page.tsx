@@ -326,7 +326,8 @@ export default function ImportExportPage() {
         sourceAnalysis.initialStudents = students;
       }
       const basePrepared = prepareImportedBudget(sourceAnalysis, program, parameters);
-      const candidate = { programId: program.id, startYear: basePrepared.startYear, startSemester: basePrepared.startSemester };
+      const destinationProgramId = program.id;
+      const candidate = { programId: destinationProgramId, startYear: basePrepared.startYear, startSemester: basePrepared.startSemester };
       const current = await responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets", { cache: "no-store" }));
       if (hasExistingImportCohort(current.map(toBudget).map(row => ({ ...row, programId: row.program.id })), candidate)) {
         throw new Error("Ya existe una cohorte con este programa, año y semestre. Revise el presupuesto existente; no se creará otro por cambiar la versión.");
