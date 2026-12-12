@@ -23,6 +23,8 @@ export default function ConsolidatedPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    const program = new URLSearchParams(window.location.search).get("program");
+    if (program) setGroupId(`program-approved-${program}`);
     void (async () => {
       try {
         const [budgetRecords, parameterValues] = await Promise.all([

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { AccessRole } from "@/lib/calculations/types";
 
 const items = [
-  ["/", "Panel general", "grid"],
+  ["/", "Inicio", "grid"],
   ["/programas", "Programas", "academic"],
   ["/presupuestos", "Presupuestos", "budget"],
   ["/planes-anuales", "Planes anuales", "calendar"],
@@ -85,11 +85,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   const roleText = useMemo(() => identity?.roles.map((role) => roleLabels[role] ?? role).join(" · ") ?? "Sesión institucional", [identity]);
+  const visibleItems = useMemo(() => items.filter(([href]) => href !== "/administracion" || identity?.roles.includes("ADMIN")), [identity]);
   const searchResults = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return items.slice(0, 7);
-    return items.filter(([, label]) => label.toLowerCase().includes(normalized)).slice(0, 6);
-  }, [query]);
+    if (!normalized) return visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/consolidado"].includes(href));
+    return visibleItems.filter(([, label]) => label.toLowerCase().includes(normalized)).slice(0, 6);
+  }, [query, visibleItems]);
 
   async function logout() {
     try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* La expiración local se intenta igualmente desde la ruta. */ }
@@ -117,12 +118,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav>
           <span className="nav-section-label">Gestión</span>
-          {items.slice(0, 7).map(([href, label, icon]) => {
+          {visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/consolidado"].includes(href)).map(([href, label, icon]) => {
             const active = href === "/" ? pathname === "/" : (pathname === href || pathname.startsWith(`${href}/`));
             return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
           })}
           <span className="nav-section-label nav-section-spacer">Configuración</span>
-          {items.slice(7).map(([href, label, icon]) => {
+          {visibleItems.filter(([href]) => ["/parametros", "/administracion"].includes(href)).map(([href, label, icon]) => {
             const active = pathname.startsWith(href);
             return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
           })}

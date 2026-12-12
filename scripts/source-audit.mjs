@@ -199,12 +199,12 @@ const v108Migration = await readFile(path.join(root, "migrations/0004_budget_pro
 for (const marker of ['CREATE TABLE "BudgetAnnualOverride"', '"programVersionLabel"', '"scholarshipsEnabled"']) {
   if (!v108Migration.includes(marker)) fail(`0004_budget_professional_parameters.sql: falta ${marker}.`);
 }
-const budgetWorkspaceV108 = await readFile(path.join(root, "features/budgets/components/BudgetWorkspace.tsx"), "utf8");
+const budgetWorkspaceV108 = (await readFile(path.join(root, "features/budgets/components/BudgetWorkspace.tsx"), "utf8")) + "\n" + (await readFile(path.join(root, "features/budgets/components/AdaptiveCashflowPanel.tsx"), "utf8"));
 for (const marker of [
   "Versión del programa / plan",
   "Revisión interna",
   "Staff comprometido/prorrateable y overhead",
-  "Matrícula anual bruta",
+  "Matrícula bruta",
   "INGRESOS TOTAL",
   "Valores hora según modalidad",
   "Guía de tesis por graduando",
@@ -222,7 +222,7 @@ for (const marker of ['ADD COLUMN "annualTuition"', 'ProgramAnnualTuition']) {
 for (const marker of [
   '"Alimentos y bebidas"',
   'Arancel anual',
-  'Matrícula anual bruta',
+  'Matrícula bruta',
   'Gastos operacionales / Bienes y servicios',
   'Otros costos y gastos',
 ]) {
@@ -255,7 +255,7 @@ if (!v110Migration.includes('WHERE COALESCE("annualTuition", 0) <= 0')) {
 }
 for (const marker of [
   '"Alimentos y bebidas"',
-  'Matrícula anual bruta',
+  'Matrícula bruta',
   'EditableCostFlowRow',
   'ManualCostRows',
   'Otros honorarios no académicos',
@@ -733,7 +733,7 @@ if (!institutionalXlsxTestsV1103.includes("v11.0.3 exporta N descuentos como fil
 
 // v11.0.4: matrícula reconocida como ingreso y financiamiento institucional fijo.
 const budgetEngineV1104 = engineV108;
-const budgetWorkspaceV1104 = await readFile(path.join(root, "features/budgets/components/BudgetWorkspace.tsx"), "utf8");
+const budgetWorkspaceV1104 = budgetWorkspaceV108;
 const reportModelV1104 = await readFile(path.join(root, "lib/export/report-model.ts"), "utf8");
 for (const marker of ["institutionalFinancing", "recognizedEnrollmentFee + externalIncome + institutionalFinancing", "No incorpora matrícula reconocida ni financiamiento institucional"]) if (!budgetEngineV1104.includes(marker)) fail(`v11.0.4 motor: falta ${marker}.`);
 for (const marker of ["Agregar financiamiento institucional", "Monto fijo del proyecto", "Matrícula reconocida (ingreso del programa)", "INGRESOS TOTAL"]) if (!budgetWorkspaceV1104.includes(marker)) fail(`v11.0.4 interfaz: falta ${marker}.`);
@@ -1002,7 +1002,7 @@ const cssV1210 = await readFile(path.join(root, "app/globals.css"), "utf8");
 const dashboardV1210 = await readFile(path.join(root, "app/page.tsx"), "utf8");
 for (const marker of ["brand-mark", "global-search", "nav-section-label", "sidebar-product-card", 'useState<"dark" | "light">("light")']) if (!shellV1210.includes(marker)) fail(`UI v12.1.0: falta ${marker}.`);
 for (const marker of ["v12.1.0 · UTEM Finance Light", "kpi-grid-five", "executive-analytics-grid", "status-donut", "premium-dashboard-grid"]) if (!cssV1210.includes(marker)) fail(`CSS v12.1.0: falta ${marker}.`);
-for (const marker of ["Ingresos consolidados", "Egresos normalizados", "Estado de presupuestos", "Aprobación del portafolio"]) if (!dashboardV1210.includes(marker)) fail(`Dashboard v12.1.0: falta ${marker}.`);
+for (const marker of ["Ingresos consolidados", "Egresos normalizados", "Pendientes de gestión", "Presupuestos recientes"]) if (!dashboardV1210.includes(marker)) fail(`Dashboard v12.1.0: falta ${marker}.`);
 
 
 // v12.1.0: seguridad SQL parametrizada integrada en CI.
