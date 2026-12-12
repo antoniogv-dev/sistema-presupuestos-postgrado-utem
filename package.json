@@ -22,7 +22,7 @@
     "test:engine": "node scripts/clean-engine-build.mjs && tsc -p tsconfig.engine.json",
     "preflight": "node scripts/preflight.mjs",
     "db:generate": "npm run db:validate && prisma generate",
-    "db:migrations:apply": "wrangler d1 migrations apply DB --remote",
+    "db:migrations:apply": "node scripts/guard-production-deploy.mjs && wrangler d1 migrations apply DB --remote",
     "db:migrations:list": "wrangler d1 migrations list DB --remote",
     "deploy:cloudflare": "npm run db:migrations:apply && opennextjs-cloudflare deploy",
     "deploy": "npm run deploy:cloudflare",

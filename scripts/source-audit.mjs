@@ -519,7 +519,7 @@ for (const marker of ["Proyectar reajuste desde valor base", "Valor base manual"
   if (!templateManagerV1018.includes(marker)) fail(`TemplateManager v10.18: falta ${marker}.`);
 }
 const workspaceV1018 = await readFile(path.join(root, "features/budgets/components/BudgetWorkspace.tsx"), "utf8");
-for (const marker of ["Clonar presupuesto", "Enviar por correo", "Economías de escala", "/api/workflow/recipients", "v10.28"]) {
+for (const marker of ["Nueva cohorte desde este presupuesto", "Nueva revisión de esta cohorte", "cloneBudget()", "cloneBudget(true)", "revisionOfBudgetId:asRevision?budget.id:undefined", "Enviar por correo", "Economías de escala", "/api/workflow/recipients", "v10.28"]) {
   if (!workspaceV1018.includes(marker)) fail(`BudgetWorkspace v10.18: falta ${marker}.`);
 }
 const narrativeV1018 = await readFile(path.join(root, "lib/export/financial-narrative.ts"), "utf8");
