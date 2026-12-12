@@ -368,7 +368,6 @@ export default function ImportExportPage() {
         body: JSON.stringify({
           programId: program.id,
           rejectDuplicateImportCohort: true,
-          annualOverrides: historicalImport ? prepared.annualOverrides : undefined,
           cohortName: prepared.cohortName,
           startYear: prepared.startYear,
           startSemester: prepared.startSemester,
