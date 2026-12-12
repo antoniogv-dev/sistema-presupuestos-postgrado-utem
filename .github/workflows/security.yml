@@ -24,6 +24,8 @@ jobs:
           node-version: '22'
       - name: Controles propios
         run: npm run security:sql && npm run security:baseline
+      - name: Resolver dependencias sin ejecutar scripts (lockfile aún no versionado)
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Dependencias de producción y desarrollo (alto/crítico)
         run: npm audit --audit-level=high --json > /tmp/npm-audit.json
       - name: Semgrep OWASP y seguridad

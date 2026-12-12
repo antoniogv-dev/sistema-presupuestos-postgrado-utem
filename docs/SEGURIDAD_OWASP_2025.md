@@ -35,3 +35,5 @@ Revisión estática focalizada de autenticación, sesiones, permisos de notifica
 5. Cuando haya aprobación expresa, pasar PR de borrador a listo, revisar archivos cambiados, aprobar/merge, observar Workers Builds y validar disponibilidad. Si falla, no autorizar producción; documentar reversión. Ninguna regla se debe omitir para conseguir un check verde.
 
 Referencias: https://owasp.org/Top10/2025/ ; https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html ; https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning ; https://devguide.owasp.org/en/05-implementation/05-static-analysis/01-semgrep/ .
+
+**Limitación de reproducibilidad:** el árbol actual no contiene package-lock.json; CI resuelve un lockfile temporal sin ejecutar scripts para auditar dependencias. Debe versionarse un lockfile generado y revisado en un entorno confiable antes de considerar reproducible la cadena de suministro y de cambiar a npm ci. La instalación en Cloudflare puede resolver versiones transitivas diferentes.
