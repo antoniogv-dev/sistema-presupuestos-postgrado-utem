@@ -1253,3 +1253,15 @@ html[data-theme="dark"] .billing-architecture-panel { background:linear-gradient
 .proration-fieldset input[type="checkbox"] { width:auto; flex:none; margin-top:3px; }
 .proration-detail { padding:16px 0; border-bottom:1px solid var(--line); }
 .proration-detail:last-child { border-bottom:0; }
+
+/* Flujo presupuestario: resumen primero y subtotales reconocibles. */
+.cashflow-clean .cashflow-group th { background:var(--surface-2, #eef2f6); text-align:left; font-weight:700; }
+.cashflow-clean .cashflow-component th { padding-inline-start:1.5rem; font-weight:400; }
+.cashflow-clean .cashflow-informational th,.cashflow-clean .cashflow-informational td { font-style:italic; font-weight:400; }
+.cashflow-clean .cashflow-key-total th,.cashflow-clean .cashflow-key-total td { font-weight:700; border-top:1px solid var(--line); }
+.cashflow-clean th:first-child { min-width:190px; }
+.cashflow-clean td.numeric { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cashflow-checkbox { display:flex; align-items:center; gap:8px; }
+.cashflow-checkbox input { width:auto; }
+.cashflow-responsive { max-width:100%; overflow-x:auto; }
+@media(max-width:640px){ .cashflow-clean th:first-child { min-width:145px; max-width:190px; white-space:normal; } }

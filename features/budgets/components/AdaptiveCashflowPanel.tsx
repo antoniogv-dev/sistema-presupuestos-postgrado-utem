@@ -3,9 +3,7 @@
 import { useMemo, useState } from "react";
 import { formatCLP } from "@/lib/calculations/currency";
 import { adaptiveCashflowReconciliation, adaptiveCashflowValues, buildAdaptiveCashflowColumns, type CashflowViewMode } from "@/lib/finance/cashflow-view";
-import type { CohortBudget, BudgetResult } from "@/lib/calculations/types";
-
-const V13_RELEASE = "v13.0.0";
+import type { CohortBudget, BudgetResult, InstitutionalParameters } from "@/lib/calculations/types";
 
 type FlowField = Parameters<typeof adaptiveCashflowValues>[1];
 
@@ -14,14 +12,16 @@ type FlowRow = {
   field: FlowField;
   sign?: -1 | 1;
   total?: boolean;
+  informational?: boolean;
   show?: (budget: CohortBudget) => boolean;
 };
 
 const incomeRows: FlowRow[] = [
-  { label: "Matrícula bruta", field: "grossEnrollmentFee" },
-  { label: "Descuentos matrícula", field: "enrollmentDiscounts", sign: -1 },
+  { label: "Matrícula bruta (informativa)", field: "grossEnrollmentFee", informational: true },
+  { label: "Descuentos matrícula (informativos)", field: "enrollmentDiscounts", sign: -1, informational: true },
   { label: "Matrícula reconocida (ingreso del programa)", field: "recognizedEnrollmentFee" },
-  { label: "Arancel bruto", field: "grossTuition" },
+  { label: "Arancel neto esperado", field: "netTuitionIncome", total: true },
+  { label: "Arancel bruto (componente)", field: "grossTuition" },
   { label: "Descuentos arancel", field: "discounts", sign: -1 },
   { label: "Beca interna de arancel", field: "internalTuitionScholarships", sign: -1, show: (budget) => budget.scholarshipsEnabled },
   { label: "Incobrabilidad", field: "badDebt", sign: -1 },
@@ -32,10 +32,8 @@ const incomeRows: FlowRow[] = [
 ];
 
 const costRows: FlowRow[] = [
-  { label: "Docencia presencial/directa", field: "directTeachingCost", sign: -1 },
-  { label: "Docencia sincrónica", field: "synchronousTeachingCost", sign: -1 },
-  { label: "Docencia asincrónica", field: "asynchronousTeachingCost", sign: -1 },
-  { label: "Ahorro por asignaturas compartidas", field: "sharedCourseSavings" },
+  { label: "Docencia total", field: "directTeachingCost", sign: -1 },
+  { label: "Ahorro por asignaturas compartidas (ya aplicado)", field: "sharedCourseSavings", informational: true },
   { label: "Horas docentes de reemplazo", field: "replacementTeachingCost", sign: -1 },
   { label: "Guía de tesis", field: "thesisGuidanceCost", sign: -1 },
   { label: "HONORARIOS ACADÉMICOS", field: "academicHonoraria", sign: -1, total: true },
@@ -53,10 +51,10 @@ const costRows: FlowRow[] = [
   { label: "Alimentos y bebidas", field: "foodBeverages", sign: -1 },
   { label: "Otros costos y gastos", field: "otherCosts", sign: -1 },
   { label: "Equipamiento", field: "equipment", sign: -1 },
-  { label: "Becas de manutención", field: "maintenanceScholarships", sign: -1, show: (budget) => budget.scholarshipsEnabled },
-  { label: "BECAS Y AYUDAS", field: "scholarshipsAndAid", sign: -1, total: true, show: (budget) => budget.scholarshipsEnabled },
+  { label: "Becas de manutención (incluidas en becas y ayudas)", field: "maintenanceScholarships", sign: -1, informational: true },
+  { label: "BECAS Y AYUDAS", field: "scholarshipsAndAid", sign: -1, total: true },
   { label: "OTROS GASTOS", field: "otherExpenses", sign: -1, total: true },
-  { label: "Base de overhead", field: "overheadBase" },
+  { label: "Base de overhead (informativa)", field: "overheadBase", informational: true },
   { label: "Overhead central", field: "centralOverhead", sign: -1 },
   { label: "Overhead facultad", field: "facultyOverhead", sign: -1 },
   { label: "TOTAL COSTOS Y GASTOS", field: "totalExpenses", sign: -1, total: true },
@@ -76,51 +74,55 @@ function formatDifference(value: number): string {
   return formatCLP(value);
 }
 
-export function AdaptiveCashflowPanel({ budget, result }: { budget: CohortBudget; result: BudgetResult }) {
-  const [mode, setMode] = useState<CashflowViewMode>("SEMESTER");
-  const columns = useMemo(() => result ? buildAdaptiveCashflowColumns(result, mode) : [], [result, mode]);
-  const reconciliation = useMemo(() => result ? adaptiveCashflowReconciliation(result) : null, [result]);
-  const modeRows = budget ? [...incomeRows, ...costRows].filter((row) => !row.show || row.show(budget)) : [];
+export function AdaptiveCashflowPanel({ budget, result, parameters }: { budget: CohortBudget; result: BudgetResult; parameters:InstitutionalParameters }) {
+  const [mode, setMode] = useState<CashflowViewMode>("ANNUAL");
+  const [detail, setDetail] = useState(false);
+  const [showZeros, setShowZeros] = useState(false);
+  const context=useMemo(()=>({budget,parameters}),[budget,parameters]);
+  const columns = useMemo(() => buildAdaptiveCashflowColumns(result, mode, context), [result, mode, context]);
+  const reconciliation = useMemo(() => adaptiveCashflowReconciliation(result,context), [result, context]);
+  const mainFields=new Set<FlowField>(["netTuitionIncome","recognizedEnrollmentFee","externalIncome","institutionalFinancing","otherIncome","totalIncome","academicHonoraria","nonAcademicHonoraria","otherExpenses","equipment","scholarshipsAndAid","centralOverhead","facultyOverhead","totalExpenses","netFlow","startingCarryover","accumulatedFlow"]);
+  const visible=(row:FlowRow)=> (detail||mainFields.has(row.field)) && (showZeros||row.total||adaptiveCashflowValues(columns,row.field).some(value=>Math.abs(value)>=0.005)) && (!row.show||row.show(budget));
+  const groups=[{label:"Ingresos",rows:incomeRows.filter(visible)},{label:"Egresos y resultado",rows:costRows.filter(visible)}];
 
-  const semesterIncomeDiff = reconciliation ? reconciliation.semesterIncome - reconciliation.annualIncome : 0;
-  const semesterExpenseDiff = reconciliation ? reconciliation.semesterExpenses - reconciliation.annualExpenses : 0;
-  const semesterNetDiff = reconciliation ? reconciliation.semesterNet - reconciliation.annualNet : 0;
+  const semesterIncomeDiff = reconciliation.semesterIncome - reconciliation.annualIncome;
+  const semesterExpenseDiff = reconciliation.semesterExpenses - reconciliation.annualExpenses;
+  const semesterNetDiff = reconciliation.semesterNet - reconciliation.annualNet;
   const reconciled = Math.abs(semesterIncomeDiff) < 0.01 && Math.abs(semesterExpenseDiff) < 0.01 && Math.abs(semesterNetDiff) < 0.01;
 
   return <section className="panel" id="flujo-adaptable-v13">
     <div className="section-heading">
-      <div><span className="section-number">V13</span><h2>Flujo adaptable</h2><p>Vista del presupuesto actual, incluidos los cambios locales sin guardar.</p></div>
+      <div><h2>Flujo presupuestario</h2><p>Ingresos y costos proyectados, no calendario de cobro ni de pago efectivo.</p></div>
       <div className="section-action-group" role="group" aria-label="Vista del presupuesto">
-        <button className={`button ${mode === "SEMESTER" ? "primary" : "secondary"}`} type="button" onClick={() => setMode("SEMESTER")}>Semestral</button>
-        <button className={`button ${mode === "ANNUAL" ? "primary" : "secondary"}`} type="button" onClick={() => setMode("ANNUAL")}>Anual</button>
-        <button className={`button ${mode === "CYCLE" ? "primary" : "secondary"}`} type="button" onClick={() => setMode("CYCLE")}>Ciclo completo</button>
+        {([{id:"SEMESTER",label:"Semestral"},{id:"ANNUAL",label:"Anual"},{id:"CYCLE",label:"Ciclo completo"}] as const).map(item=><button key={item.id} aria-pressed={mode===item.id} className={`button ${mode === item.id ? "primary" : "secondary"}`} type="button" onClick={() => setMode(item.id)}>{item.label}</button>)}
       </div>
     </div>
 
     <div className="summary-grid">
-      <div><span>Versión</span><strong>{V13_RELEASE}</strong></div>
-      <div><span>Duración</span><strong>{budget.durationSemesters} semestres</strong></div>
-      <div><span>Modalidad matrícula</span><strong>{enrollmentModeLabel(budget)}</strong></div>
-      <div><span>Saldo final</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div>
+      <div><span>Ingresos del ciclo</span><strong>{formatCLP(reconciliation.annualIncome)}</strong></div>
+      <div><span>Costos del ciclo</span><strong>{formatCLP(reconciliation.annualExpenses)}</strong></div>
+      <div><span>Saldo final acumulado</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div>
     </div>
+    <div className="section-action-group"><button type="button" className="button secondary" aria-pressed={detail} onClick={()=>setDetail(v=>!v)}>{detail?"Ver resumen":"Ver detalle de partidas"}</button>{detail&&<label className="cashflow-checkbox"><input type="checkbox" checked={showZeros} onChange={e=>setShowZeros(e.target.checked)}/> Mostrar partidas en cero</label>}</div>
+    {mode === "SEMESTER" && <p className="muted">Los ingresos de arancel y matrícula respetan su calendario presupuestario. Docencia, tesis, becas e ingresos extraordinarios se distribuyen según los registros semestrales; los montos sólo anuales se reparten entre períodos activos. Se mantienen los totales anuales. {enrollmentModeLabel(budget)}.</p>}
+    {detail&&<p className="muted">Las partidas indentadas son componentes de sus subtotales; las informativas no se suman nuevamente. Sólo la matrícula reconocida forma parte de los ingresos del programa.</p>}
+    {!reconciled && <div className="notice warning" role="alert"><strong>Revisar conciliación</strong><p>Diferencias: ingresos {formatDifference(semesterIncomeDiff)} · egresos {formatDifference(semesterExpenseDiff)} · flujo neto {formatDifference(semesterNetDiff)}.</p></div>}
 
-    <div className={`notice ${reconciled ? "success" : "warning"}`}>
-      <strong>{reconciled ? "Conciliación correcta" : "Revisar conciliación"}</strong>
-      <p>Semestral = Anual = Ciclo en el resultado acumulado. Diferencias: ingresos {formatDifference(semesterIncomeDiff)} · egresos {formatDifference(semesterExpenseDiff)} · flujo neto {formatDifference(semesterNetDiff)}.</p>
-    </div>
-    {mode === "SEMESTER" ? <div className="notice info"><p>Los ingresos de arancel y matrícula provienen del ledger semestral real. Los parámetros que hoy existen únicamente a nivel anual —por ejemplo parte del staff y ciertos gastos— se distribuyen proporcionalmente entre los semestres activos sólo para esta vista; su monto anual original no se modifica.</p></div> : null}
-
-    <div className="table-wrap financial-flow">
-      <table className="data-table financial-table">
+    <div className="table-wrap financial-flow cashflow-responsive">
+      <table className="data-table financial-table cashflow-clean">
         <thead><tr><th>Concepto</th>{columns.map((column) => <th className="numeric" key={column.key}>{column.label}</th>)}</tr></thead>
-        <tbody>{modeRows.map((row) => {
+        {groups.map(group=><tbody key={group.label}>
+          <tr className="cashflow-group"><th colSpan={columns.length+1}>{group.label}</th></tr>
+          {group.rows.map(row=>{
           const values = adaptiveCashflowValues(columns, row.field).map((value) => value * (row.sign ?? 1));
-          return <tr key={`${row.field}-${row.label}`} className={row.total ? "total-row" : undefined}>
-            <th>{row.label}</th>
-            {values.map((value, index) => <td className="numeric" key={`${row.field}-${columns[index]?.key ?? index}`}>{formatCLP(value)}</td>)}
+          const classes=[row.total?"total-row":"",row.informational?"cashflow-informational":"",!mainFields.has(row.field)?"cashflow-component":"",["totalIncome","totalExpenses","netFlow","accumulatedFlow"].includes(row.field)?"cashflow-key-total":""].filter(Boolean).join(" ");
+          return <tr key={row.field} className={classes}>
+            <th scope="row">{row.label}</th>
+            {values.map((value, index) => <td className="numeric" key={columns[index]?.key ?? index}>{formatCLP(value)}</td>)}
           </tr>;
-        })}</tbody>
+        })}</tbody>)}
       </table>
     </div>
+    <small className="muted">{reconciled?"Conciliación correcta: las tres vistas conservan los totales del presupuesto.":"La conciliación requiere revisión."} Valores calculados con los cambios actuales, incluso si aún no se han guardado.</small>
   </section>;
 }
