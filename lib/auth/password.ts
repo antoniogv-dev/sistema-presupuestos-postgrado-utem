@@ -69,3 +69,10 @@ export async function hashSessionToken(token: string): Promise<string> {
 export function createSessionToken(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 }
+
+/** Compare high-entropy service/bootstrap secrets without early character comparisons. */
+export async function matchesSecret(candidate: string, expected: string): Promise<boolean> {
+  const encode = (value: string) => new TextEncoder().encode(value);
+  const [left,right] = await Promise.all([crypto.subtle.digest("SHA-256",encode(candidate)),crypto.subtle.digest("SHA-256",encode(expected))]);
+  return timingSafeEqual(new Uint8Array(left),new Uint8Array(right));
+}

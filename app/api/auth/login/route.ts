@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { ensureBootstrapAdministrator, findAuthUserByEmail } from "@/lib/auth/api-access";
-import { createSessionToken, hashSessionToken, verifyPassword } from "@/lib/auth/password";
+import { isTrustedWriteRequest } from "@/lib/auth/request-security";
+import { createSessionToken, hashSessionToken, matchesSecret, verifyPassword } from "@/lib/auth/password";
 import { d1Id, runD1Batch } from "@/lib/database/d1-atomic";
 import { d1Database, runtimeValue } from "@/lib/runtime-env";
 
@@ -112,6 +113,7 @@ async function assertAuthDatabaseReady() {
 }
 
 export async function POST(request: Request) {
+  if (!isTrustedWriteRequest(request)) return Response.json({ error: "Origen no autorizado." }, { status: 403 });
   let stage = "PARSE_INPUT";
   try {
     const input = loginSchema.parse(await request.json());
@@ -119,20 +121,16 @@ export async function POST(request: Request) {
     stage = "CHECK_DATABASE";
     await assertAuthDatabaseReady();
 
-    stage = "BOOTSTRAP_ADMIN";
-    let user = await ensureBootstrapAdministrator(input.email);
-
     stage = "READ_USER";
-    if (!user) user = await findAuthUserByEmail(input.email);
-
+    let user = await findAuthUserByEmail(input.email);
     const bootstrapEmail = runtimeValue("BOOTSTRAP_ADMIN_EMAIL")?.trim().toLowerCase();
-    if (
-      bootstrapEmail === input.email &&
-      user &&
-      !user.passwordHash &&
-      !runtimeValue("BOOTSTRAP_ADMIN_PASSWORD")
-    ) {
-      throw new Error("BOOTSTRAP_ADMIN_PASSWORD_MISSING");
+    const bootstrapPassword = runtimeValue("BOOTSTRAP_ADMIN_PASSWORD");
+    if (bootstrapEmail === input.email && (!user || (user.active && !user.passwordHash && user.roles.some(a=>a.role.code==="ADMIN")))) {
+      // Do not perform any provisioning until the configured secret is verified.
+      if (bootstrapPassword && await matchesSecret(input.password, bootstrapPassword)) {
+        stage = "BOOTSTRAP_ADMIN";
+        user = await ensureBootstrapAdministrator(input.email);
+      }
     }
 
     if (!user || !user.active || !user.passwordHash || !user.passwordSalt || !user.passwordIterations) {
@@ -190,8 +188,7 @@ export async function POST(request: Request) {
     console.error("[AUTH_LOGIN_ERROR]", {
       stage,
       code: failure.code,
-      message: errorChain(error),
-      stack: error instanceof Error ? error.stack : undefined,
+      // Never emit request bodies, database errors or credential-related values.
     });
     return Response.json(
       { error: failure.error, code: failure.code, stage },

@@ -1,7 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { ZodError } from "zod";
 import { d1Id, runD1Batch } from "@/lib/database/d1-atomic";
-import { hashPassword, hashSessionToken } from "@/lib/auth/password";
+import { assertTrustedWriteRequest } from "@/lib/auth/request-security";
+import { hashPassword, hashSessionToken, matchesSecret } from "@/lib/auth/password";
 import { d1Database, runtimeValue } from "@/lib/runtime-env";
 
 export type AppRole = "ADMIN" | "CREADOR" | "LECTOR" | "GESTOR" | "VISTO_BUENO" | "APROBADOR";
@@ -193,6 +194,8 @@ export async function ensureBootstrapAdministrator(email: string): Promise<AuthU
   if (rolePairs.length < BOOTSTRAP_ROLES.length) throw new Error("DATABASE_NOT_INITIALIZED");
 
   const existing = await findAuthUserByEmail(normalizedEmail);
+  // Bootstrap must never reactivate or restore administrative roles for an existing disabled/demoted account.
+  if (existing && (!existing.active || !existing.roles.some(a => a.role.code === "ADMIN") || existing.passwordHash)) return existing;
   const userId = existing?.id ?? d1Id("user");
   const configuredPassword = runtimeValue("BOOTSTRAP_ADMIN_PASSWORD");
   if (!configuredPassword && !existing?.passwordHash) throw new Error("BOOTSTRAP_ADMIN_PASSWORD_MISSING");
@@ -244,10 +247,11 @@ export async function ensureBootstrapAdministrator(email: string): Promise<AuthU
  * La ruta crítica de autenticación usa directamente el binding D1 para no depender del estado del adapter Prisma.
  */
 export async function requireApiIdentity(request: Request): Promise<ApiIdentity> {
+  assertTrustedWriteRequest(request);
   const accessEmail = await verifiedAccessEmail(request);
   const configuredKey = runtimeValue("INTERNAL_API_KEY");
   const bearer = request.headers.get("authorization");
-  const serviceAuthorized = Boolean(configuredKey && bearer === `Bearer ${configuredKey}`);
+  const serviceAuthorized = Boolean(configuredKey && bearer && await matchesSecret(bearer, `Bearer ${configuredKey}`));
 
   let source: ApiIdentity["source"] = "INTERNAL_SESSION";
   let user = accessEmail ? await findAuthUserByEmail(accessEmail) : null;
@@ -255,12 +259,7 @@ export async function requireApiIdentity(request: Request): Promise<ApiIdentity>
   if (accessEmail) {
     source = "CLOUDFLARE_ACCESS";
     const bootstrapEmail = runtimeValue("BOOTSTRAP_ADMIN_EMAIL")?.trim().toLowerCase();
-    const needsBootstrapRefresh = bootstrapEmail === accessEmail && (
-      !user ||
-      user.name !== "Antonio Gutiérrez" ||
-      !user.active ||
-      !user.roles.some((assignment) => assignment.role.code === "ADMIN")
-    );
+    const needsBootstrapRefresh = bootstrapEmail === accessEmail && (!user || (user.active && !user.passwordHash && user.roles.some(a => a.role.code === "ADMIN")));
     if (needsBootstrapRefresh) user = await ensureBootstrapAdministrator(accessEmail);
   }
 

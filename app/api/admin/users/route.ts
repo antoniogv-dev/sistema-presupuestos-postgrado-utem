@@ -80,6 +80,7 @@ export async function POST(request: Request) {
     }
 
     const userId = existing?.id ?? d1Id("user");
+    if (userId === identity.userId && (!input.active || !input.roles.includes("ADMIN"))) return Response.json({error:"El administrador actual debe conservar su rol y permanecer activo."},{status:409});
     const password = input.password ? await hashPassword(input.password) : null;
     const database = d1Database();
     const statements: D1PreparedStatement[] = [];
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
       `).bind(userId, input.email, input.name, input.active ? 1 : 0, password.hash, password.salt, password.iterations));
     }
 
+    if (existing) statements.push(database.prepare(`DELETE FROM "UserSession" WHERE "userId" = ?`).bind(userId));
     statements.push(database.prepare(`DELETE FROM "UserRole" WHERE "userId" = ?`).bind(userId));
     for (const role of roles) {
       statements.push(database.prepare(`INSERT INTO "UserRole" ("userId", "roleId") VALUES (?, ?)`).bind(userId, role.id));
@@ -147,6 +149,7 @@ export async function PATCH(request: Request) {
     const database = d1Database();
     await runD1Batch([
       database.prepare(`UPDATE "User" SET "active" = ?, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = ?`).bind(input.active ? 1 : 0, input.userId),
+      database.prepare(`DELETE FROM "UserSession" WHERE "userId" = ?`).bind(input.userId),
       database.prepare(`INSERT INTO "AuditLog" ("id", "userId", "entity", "entityId", "action", "newValue", "createdAt") VALUES (?, ?, 'User', ?, 'SET_ACTIVE', ?, CURRENT_TIMESTAMP)`).bind(d1Id("audit"), identity.userId, input.userId, d1Json({ active: input.active })),
     ]);
     return Response.json({ ok: true });

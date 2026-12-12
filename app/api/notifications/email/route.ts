@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { apiError, requireApiIdentity } from "@/lib/auth/api-access";
+import { apiError, hasAnyAccess, requireApiIdentity } from "@/lib/auth/api-access";
 import { d1Database, runtimeValue } from "@/lib/runtime-env";
 import { d1Id } from "@/lib/database/d1-atomic";
 import { getPrismaClient } from "@/lib/database/prisma";
@@ -7,8 +7,8 @@ import { getPrismaClient } from "@/lib/database/prisma";
 const schema = z.object({
   budgetId: z.string().min(1),
   recipientEmail: z.string().email(),
-  recipientName: z.string().trim().optional(),
-  action: z.string().trim().default("SHARE"),
+  recipientName: z.string().trim().max(160).optional(),
+  action: z.enum(["SHARE","SUBMIT_VB","VB_APPROVE","VB_OBSERVE","FINAL_APPROVE","FINAL_OBSERVE"]).default("SHARE"),
   comment: z.string().trim().max(1000).optional(),
 });
 
@@ -31,6 +31,7 @@ function actionNotice(action: string): string {
 export async function POST(request: Request) {
   try {
     const identity = await requireApiIdentity(request);
+    if (!hasAnyAccess(identity, ["CREADOR","GESTOR","VISTO_BUENO","APROBADOR"])) throw new Error("FORBIDDEN");
     const input = schema.parse(await request.json());
     const budget = await getPrismaClient().cohortBudget.findFirst({
       where: { id: input.budgetId, deletedAt: null },
