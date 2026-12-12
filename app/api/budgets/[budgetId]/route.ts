@@ -107,6 +107,7 @@ const sharedCourseSchema = z.object({
   note: z.string().optional(),
 });
 const updateSchema = z.object({
+  historicalCostCenters: z.record(z.string().regex(/^20\d{2}$/),z.object({code:z.string().trim().min(1).max(80),evidence:z.string().trim().min(1).max(500)})).optional(),
   programId: z.string().min(1).optional(),
   cohortName: z.string().trim().min(3).optional(),
   startYear: z.number().int().min(2000).max(2100).optional(),
@@ -345,6 +346,7 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (header.appliedTemplateId !== undefined) assign("appliedTemplateId", header.appliedTemplateId);
     if (header.appliedTemplateVersion !== undefined) assign("appliedTemplateVersion", header.appliedTemplateVersion);
     if (header.notes !== undefined) assign("notes", header.notes);
+    if (header.historicalCostCenters !== undefined) assign("historicalCostCenters", d1Json(header.historicalCostCenters));
     if (current.status === BudgetStatus.OBSERVADO) assign("status", BudgetStatus.BORRADOR);
     assignments.push('"updatedAt" = CURRENT_TIMESTAMP');
 

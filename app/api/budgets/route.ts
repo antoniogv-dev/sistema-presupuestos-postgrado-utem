@@ -40,6 +40,8 @@ const annualOverrideSchema = z.object({
 
 const createSchema = z.object({
   rejectDuplicateImportCohort: z.boolean().default(false),
+  revisionOfBudgetId: z.string().min(1).optional(),
+  historicalCostCenters: z.record(z.string().regex(/^20\d{2}$/),z.object({code:z.string().trim().min(1).max(80),evidence:z.string().trim().min(1).max(500)})).optional(),
   programId: z.string().min(1),
   cohortName: z.string().trim().min(3),
   startYear: z.number().int().min(2000).max(2100),
@@ -200,6 +202,17 @@ export async function POST(request: Request) {
       durationSemesters: effectiveInput.durationSemesters,
     });
     const budgetId = d1Id("budget");
+    let cohortId = d1Id("cohort");
+    let cohortRevision = 1;
+    if (input.revisionOfBudgetId) {
+      const source = await prisma.cohortBudget.findFirst({where:{id:input.revisionOfBudgetId,deletedAt:null}});
+      if(!source || !source.cohortId || source.programId!==input.programId || source.startYear!==input.startYear || source.startSemester!==input.startSemester || source.status==="REEMPLAZADO") {
+        return Response.json({error:"La revisión debe pertenecer a una cohorte existente del mismo programa e inicio."},{status:409});
+      }
+      cohortId=source.cohortId;
+      const latest=await prisma.cohortBudget.aggregate({where:{cohortId},_max:{cohortRevision:true}});
+      cohortRevision=(latest._max.cohortRevision??0)+1;
+    }
     const versionId = d1Id("budget-version");
     const database = d1Database();
     const statements: D1PreparedStatement[] = [
@@ -212,8 +225,8 @@ export async function POST(request: Request) {
           "badDebtRate", "programVersionLabel", "scholarshipsEnabled", "deliveryModality",
           "authorizedInitialCarryover", "includeAuthorizedCarryover", "normalizeSharedCosts",
           "alertPotentialDuplicates", "appliedTemplateId", "appliedTemplateVersion", "notes",
-          "responsibleId", "createdAt", "updatedAt"
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'BORRADOR', 'GESTION', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+          "responsibleId", "cohortId", "cohortRevision", "historicalCostCenters", "createdAt", "updatedAt"
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'BORRADOR', 'GESTION', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
       `).bind(
         budgetId, effectiveInput.programId, effectiveInput.cohortName, effectiveInput.startYear,
         effectiveInput.startSemester, effectiveInput.durationSemesters, effectiveInput.initialStudents,
@@ -225,7 +238,7 @@ export async function POST(request: Request) {
         effectiveInput.authorizedInitialCarryover, effectiveInput.includeAuthorizedCarryover ? 1 : 0,
         effectiveInput.normalizeSharedCosts ? 1 : 0, effectiveInput.alertPotentialDuplicates ? 1 : 0,
         effectiveInput.appliedTemplateId ?? null, effectiveInput.appliedTemplateVersion ?? null,
-        effectiveInput.notes ?? null, effectiveInput.responsibleId,
+        effectiveInput.notes ?? null, effectiveInput.responsibleId, cohortId, cohortRevision, d1Json(input.historicalCostCenters ?? {}),
       ),
     ];
     appendAnnualOverrides(statements, budgetId, effectiveInput.annualOverrides ?? []);
@@ -233,11 +246,11 @@ export async function POST(request: Request) {
       database.prepare(`
         INSERT INTO "BudgetVersion" ("id", "budgetId", "number", "status", "snapshot", "changeNote", "createdAt")
         VALUES (?, ?, 1, 'BORRADOR', ?, 'Creación inicial', CURRENT_TIMESTAMP)
-      `).bind(versionId, budgetId, d1Json(effectiveInput)),
+      `).bind(versionId, budgetId, d1Json({...effectiveInput,cohortId,cohortRevision})),
       database.prepare(`
         INSERT INTO "AuditLog" ("id", "userId", "budgetId", "versionId", "entity", "entityId", "action", "newValue", "createdAt")
         VALUES (?, ?, ?, ?, 'CohortBudget', ?, 'CREATE', ?, CURRENT_TIMESTAMP)
-      `).bind(d1Id("audit"), identity.userId, budgetId, versionId, budgetId, d1Json(effectiveInput)),
+      `).bind(d1Id("audit"), identity.userId, budgetId, versionId, budgetId, d1Json({...effectiveInput,cohortId,cohortRevision})),
     );
     await runD1Batch(statements);
 

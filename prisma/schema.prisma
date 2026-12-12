@@ -329,6 +329,10 @@ model BudgetTemplateItem {
 
 model CohortBudget {
   id                         String        @id @default(cuid())
+  cohortId                   String?
+  cohortRevision             Int           @default(1)
+  historicalCostCenters      String        @default("{}")
+  legacyCohortIdentity        Boolean       @default(false)
   programId                  String
   cohortName                 String
   startYear                  Int
@@ -384,6 +388,7 @@ model CohortBudget {
   notifications              BudgetNotification[]
   annualPlanIntakes          AnnualOfferingPlanIntake[]
 
+  @@unique([cohortId, cohortRevision])
   @@index([programId, cohortName])
   @@index([programId, startYear, startSemester])
   @@index([deletedAt])

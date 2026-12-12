@@ -1,4 +1,5 @@
 import { calculateBudget } from "./budget-engine";
+import { selectCohorts } from "./explicit-proration";
 import { manualItemAmountForYear } from "../finance/cost-engine";
 import type { BudgetItem, BudgetStatus, CohortBudget, DuplicateCostAlert, InstitutionalParameters, ProgramType } from "./types";
 
@@ -31,7 +32,7 @@ export function isBudgetEligibleForConsolidation(budget: CohortBudget, scope: Co
 }
 
 export function budgetsForConsolidationGroup(budgets: CohortBudget[], group: Pick<ConsolidationGroup, "kind" | "id" | "programTypes" | "scope">): CohortBudget[] {
-  return budgets.filter((budget) => {
+  return selectCohorts(budgets.map(b=>({...b,programId:b.program.id})),group.scope).selected.filter((budget) => {
     if (!isBudgetEligibleForConsolidation(budget, group.scope)) return false;
     if (group.kind === "PROGRAM") return (group.scope === "APPROVED" ? `program-approved-${budget.program.id}` : `program-${budget.program.id}`) === group.id;
     return group.programTypes.includes(budget.program.type);
@@ -66,7 +67,7 @@ export function detectPotentialDuplicateCosts(budgets: CohortBudget[], selectedB
 }
 
 export function consolidateBudgets(budgets: CohortBudget[], parameters: InstitutionalParameters): ConsolidatedYear[] {
-  const activeBudgets = budgets.filter((budget) => !budget.deletedAt);
+  const activeBudgets = selectCohorts(budgets.map(b=>({...b,programId:b.program.id})),"WORK").selected;
   const calculated = activeBudgets.map((budget) => ({ budget, result: calculateBudget(budget, parameters) }));
   const years = [...new Set(calculated.flatMap(({ result }) => result.years))].sort((a, b) => a - b);
 
@@ -130,8 +131,9 @@ function groupFromBudgets(
 }
 
 export function buildConsolidationGroups(budgets: CohortBudget[], parameters: InstitutionalParameters): ConsolidationGroup[] {
-  const active = budgets.filter((budget) => isBudgetEligibleForConsolidation(budget, "ACTIVE"));
-  const approved = budgets.filter((budget) => isBudgetEligibleForConsolidation(budget, "APPROVED"));
+  const identified=budgets.map(b=>({...b,programId:b.program.id}));
+  const active = selectCohorts(identified,"ACTIVE").selected;
+  const approved = selectCohorts(identified,"APPROVED").selected;
 
   const programGroups = [...new Map(active.map((budget) => [budget.program.id, budget.program])).values()]
     .sort((a, b) => a.code.localeCompare(b.code, "es"))
