@@ -22,6 +22,7 @@ jobs:
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: '22'
+          package-manager-cache: false
       - name: Controles propios
         run: npm run security:sql && npm run security:baseline
       - name: Resolver dependencias sin ejecutar scripts (lockfile aún no versionado)
@@ -39,7 +40,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 git /repo --redact=100 --no-banner --log-opts=--all
       - name: Resumen sin valores sensibles
         if: always()
-        run: node scripts/security-summary.mjs /tmp/npm-audit.json /tmp/semgrep.json >> "$GITHUB_STEP_SUMMARY"
+        run: node scripts/security-summary.mjs /tmp/npm-audit.json /tmp/semgrep.json | tee -a "$GITHUB_STEP_SUMMARY"
   codeql:
     name: CodeQL JavaScript y TypeScript
     runs-on: ubuntu-latest

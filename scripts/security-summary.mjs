@@ -5,6 +5,7 @@ console.log("## Resumen de seguridad (sin valores secretos)");
 console.log("### Dependencias");
 if(npm?.metadata?.vulnerabilities){for(const [level,count] of Object.entries(npm.metadata.vulnerabilities))console.log("- "+level+": "+count);}
 else console.log("Informe no disponible; revisar ejecución.");
+for(const [name,entry] of Object.entries(npm?.vulnerabilities??{}))if(["high","critical"].includes(entry.severity))console.log("- Dependencia bloqueante: "+name.replace(/[^a-zA-Z0-9_@./-]/g,"_")+" ("+entry.severity+")");
 console.log("### SAST");
 if(semgrep?.results){console.log("- Hallazgos: "+semgrep.results.length);console.log("- Errores de análisis: "+(semgrep.errors?.length??0));const counts=new Map();for(const r of semgrep.results){const k=r.check_id;counts.set(k,(counts.get(k)??0)+1);}for(const [rule,count] of counts)console.log("- "+String(rule).replace(/[^a-zA-Z0-9_.-]/g,"_")+": "+count);}
 else console.log("Informe no disponible; revisar ejecución.");
