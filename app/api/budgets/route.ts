@@ -4,6 +4,7 @@ import { apiError, hasAnyAccess, requireApiIdentity } from "@/lib/auth/api-acces
 import { d1Id, d1Json, runD1Batch } from "@/lib/database/d1-atomic";
 import { getPrismaClient } from "@/lib/database/prisma";
 import { d1Database } from "@/lib/runtime-env";
+import { assertCohortSchema } from "@/lib/database/cohort-schema";
 import { hasExistingImportCohort } from "@/lib/import/import-cohort-identity";
 import { assertBillingConfiguration } from "@/lib/validation/billing-config";
 
@@ -116,6 +117,7 @@ function appendAnnualOverrides(
 export async function GET(request: Request) {
   try {
     await requireApiIdentity(request);
+    await assertCohortSchema();
     const budgets = await getPrismaClient().cohortBudget.findMany({
       where: { deletedAt: null },
       include: {
@@ -144,6 +146,7 @@ export async function POST(request: Request) {
     const identity = await requireApiIdentity(request);
     if (!hasAnyAccess(identity, ["CREADOR", "GESTOR"])) throw new Error("FORBIDDEN");
     const input = createSchema.parse(await request.json());
+    await assertCohortSchema();
     const prisma = getPrismaClient();
     const program = await prisma.program.findUnique({
       where: { id: input.programId },

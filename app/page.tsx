@@ -55,6 +55,8 @@ export default function HomePage() {
   const finalResult = lastRow?.netFlow ?? 0;
   const pending = budgets.filter((budget) => ["Borrador", "Observado", "En revisión"].includes(budget.status));
 
+  if (loading || message) return <AppShell><PageHeader eyebrow="Panel general" title="Control presupuestario de postgrado" description="Consulta de datos institucionales."/><section className="panel" role={message?"alert":"status"}>{message?<><h2>No se pudieron cargar los datos</h2><p>{message}</p><p>Los indicadores no están disponibles; este error no equivale a saldos en cero.</p><button className="button secondary" onClick={()=>window.location.reload()}>Reintentar</button></>:<p>Cargando datos institucionales…</p>}</section></AppShell>;
+
   return <AppShell>
     <PageHeader
       eyebrow="Panel general"
@@ -63,7 +65,6 @@ export default function HomePage() {
       actions={<Link className="button primary" href="/presupuestos"><span aria-hidden="true">＋</span> Nuevo presupuesto</Link>}
     />
 
-    {message ? <div className="notice warning"><strong>Panel</strong><p>{message}</p></div> : null}
 
     <section className="kpi-grid kpi-grid-five" aria-label="Indicadores principales">
       <KpiCard label="Programas activos" value={loading ? "…" : String(activePrograms)} detail={`${programs.length} programas registrados`} />

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatCLP } from "@/lib/calculations/currency";
 import { exerciseConsolidation, exerciseYears, PENDING_COST_CENTER, type ExerciseScope } from "@/lib/calculations/consolidation";
@@ -14,10 +14,26 @@ export function ProgramExercise({budgets,parameters,programId="",programName,can
   const [center,setCenter]=useState("");
   const [history,setHistory]=useState(false);
   const [message,setMessage]=useState("");
+  const preferenceKey=`utem:ejercicio:${programId||"institucional"}:${initialScope}`;
+  useEffect(()=>{
+    try{
+      const raw=sessionStorage.getItem(preferenceKey);
+      if(!raw)return;
+      const saved=JSON.parse(raw);
+      if(Number.isInteger(saved.year)&&saved.year>=2000&&saved.year<=2100)setYear(saved.year);
+      if(saved.scope==="WORK"||saved.scope==="APPROVED")setScope(saved.scope);
+      if(typeof saved.center==="string")setCenter(saved.center);
+    }catch{/* Invalid or unavailable storage: keep defaults. */}
+  },[preferenceKey]);
+  function updatePreferences(nextYear:number,nextScope:ExerciseScope,nextCenter:string){
+    setYear(nextYear);setScope(nextScope);setCenter(nextCenter);
+    try{sessionStorage.setItem(preferenceKey,JSON.stringify({year:nextYear,scope:nextScope,center:nextCenter}));}catch{/* Storage may be disabled. */}
+  }
   const programBudgets=useMemo(()=>budgets.filter(b=>!programId||b.program.id===programId),[budgets,programId]);
-  const years=useMemo(()=>[...new Set([2027,...exerciseYears(programBudgets,parameters)])].sort((a,b)=>b-a),[programBudgets,parameters]);
+  const years=useMemo(()=>[...new Set([2027,year,...exerciseYears(programBudgets,parameters)])].sort((a,b)=>b-a),[programBudgets,parameters,year]);
   const base=useMemo(()=>exerciseConsolidation(programBudgets,parameters,year,scope,programId),[programBudgets,parameters,year,scope,programId]);
-  const effectiveCenter=center&&base.centers.some(c=>c.code===center)?center:"";
+  // Retain the selected center even if this exercise has no matching movements.
+  const effectiveCenter=center;
   const view=useMemo(()=>effectiveCenter?exerciseConsolidation(programBudgets,parameters,year,scope,programId,effectiveCenter):base,[base,programBudgets,parameters,year,scope,programId,effectiveCenter]);
   function exportXlsx(){
     try{
@@ -31,9 +47,9 @@ export function ProgramExercise({budgets,parameters,programId="",programName,can
   return <section className="panel" aria-label="Ejercicio presupuestario">
     <div className="panel-title"><div><h2>{programName||"Ejercicio por centro de costo"}</h2><p>Movimientos imputables al ejercicio, independientemente del inicio de la cohorte.</p></div>{canImport&&onImport&&<button className="button primary" type="button" onClick={onImport}>Cargar presupuesto</button>}</div>
     <div className="form-grid cols-3">
-      <label>Ejercicio presupuestario<select value={year} onChange={e=>{setYear(Number(e.target.value));setCenter("");}}>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label>
-      <label>Alcance<select value={scope} onChange={e=>{setScope(e.target.value as ExerciseScope);setCenter("");}}><option value="WORK">Trabajo (incluye borradores)</option><option value="APPROVED">Oficial (sólo aprobados)</option></select></label>
-      <label>Centro de costo del ejercicio<select value={effectiveCenter} onChange={e=>setCenter(e.target.value)}><option value="">Todos los centros y pendientes</option>{base.centers.map(c=><option key={c.code} value={c.code}>{centerName(c.code)}</option>)}</select></label>
+      <label>Ejercicio presupuestario<select value={year} onChange={e=>updatePreferences(Number(e.target.value),scope,center)}>{years.map(y=><option key={y} value={y}>{y}</option>)}</select></label>
+      <label>Alcance<select value={scope} onChange={e=>updatePreferences(year,e.target.value as ExerciseScope,center)}><option value="WORK">Trabajo (incluye borradores)</option><option value="APPROVED">Oficial (sólo aprobados)</option></select></label>
+      <label>Centro de costo del ejercicio<select value={effectiveCenter} onChange={e=>updatePreferences(year,scope,e.target.value)}><option value="">Todos los centros y pendientes</option>{center&&!base.centers.some(c=>c.code===center)&&<option value={center}>{centerName(center)} (sin movimientos)</option>}{base.centers.map(c=><option key={c.code} value={c.code}>{centerName(c.code)}</option>)}</select></label>
     </div>
     <div className="summary-grid"><div><span>Cohortes con movimientos</span><strong>{view.rows.length}</strong></div><div><span>Ingresos</span><strong>{formatCLP(view.totals.income)}</strong></div><div><span>Gastos</span><strong>{formatCLP(view.totals.expenses)}</strong></div><div><span>Resultado</span><strong>{formatCLP(view.totals.net)}</strong></div></div>
     <p className="muted">Montos originales por cohorte, en pesos enteros; no representan pagos ejecutados. No se aplica un nuevo prorrateo. El consolidado institucional histórico conserva su normalización.</p>

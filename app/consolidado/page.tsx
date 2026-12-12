@@ -22,6 +22,7 @@ export default function ConsolidatedPage() {
   const [groupId, setGroupId] = useState("institutional-approved");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState("");
 
   useEffect(() => {
     const program = new URLSearchParams(window.location.search).get("program");
@@ -35,7 +36,7 @@ export default function ConsolidatedPage() {
         setBudgets(budgetRecords.map(toBudget));
         setParameters(parameterValues);
       } catch (reason) {
-        setMessage(reason instanceof Error ? reason.message : "No fue posible cargar el consolidado institucional.");
+        setLoadError(reason instanceof Error ? reason.message : "No fue posible cargar el consolidado institucional.");
       } finally {
         setLoading(false);
       }
@@ -54,6 +55,8 @@ export default function ConsolidatedPage() {
   const cohortDetails = useMemo(() => selectedBudgets
     .slice().sort((a, b) => a.startYear - b.startYear || a.startSemester - b.startSemester || a.programVersionLabel.localeCompare(b.programVersionLabel, "es"))
     .map((budget) => ({ budget, flows: calculateBudget(budget, parameters).annualFlows })), [selectedBudgets, parameters]);
+
+  if(loading||loadError)return <AppShell><PageHeader eyebrow="Consolidación" title="Consolidado institucional" description="Consulta del ejercicio presupuestario."/><section className="panel" role={loadError?"alert":"status"}>{loadError?<><h2>No se pudieron cargar los datos</h2><p>{loadError}</p><p>Los totales y las exportaciones se mantienen indisponibles hasta recuperar la consulta.</p><button className="button secondary" onClick={()=>window.location.reload()}>Reintentar</button></>:<p>Cargando datos…</p>}</section></AppShell>;
 
   if (!group) {
     return <AppShell><PageHeader eyebrow="Consolidación" title={programMode ? "Presupuesto consolidado por programa" : "Consolidado institucional"} description="No existen presupuestos para consolidar." />{message ? <div className="notice warning"><p>{message}</p></div> : null}<section className="panel"><p>{loading ? "Cargando…" : "No existen presupuestos elegibles para esta vista."}</p></section></AppShell>;

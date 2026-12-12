@@ -289,6 +289,7 @@ export function apiError(error: unknown): Response {
   if (message === "UNAUTHORIZED") return Response.json({ error: "No autorizado." }, { status: 401 });
   if (message === "ACCESS_NOT_CONFIGURED") return Response.json({ error: "Cloudflare Access no está configurado completamente." }, { status: 503 });
   if (message === "DATABASE_NOT_CONFIGURED") return Response.json({ error: "El binding D1 DB no está configurado." }, { status: 503 });
+  if (message === "COHORT_SCHEMA_PENDING") return Response.json({ error: "No se pudieron cargar los presupuestos: el esquema de D1 no es compatible con esta versión. Se requiere revisar el binding y la migración 0015. No se han modificado registros.", code: "COHORT_SCHEMA_PENDING" }, { status: 503 });
   if (message === "DATABASE_NOT_INITIALIZED") return Response.json({ error: "D1 existe, pero aún no se han ejecutado todas las migraciones." }, { status: 503 });
   if (message === "INVALID_ACCESS_TOKEN") return Response.json({ error: "La sesión de Cloudflare Access no es válida." }, { status: 401 });
   if (message === "INVALID_IDENTITY") return Response.json({ error: "El usuario no está habilitado o no posee un rol de acceso." }, { status: 403 });
@@ -311,7 +312,8 @@ export function apiError(error: unknown): Response {
   if (
     normalized.includes("no such table") ||
     normalized.includes("no such column") ||
-    normalized.includes("has no column named")
+    normalized.includes("has no column named") ||
+    (typeof error === "object" && error !== null && "code" in error && (error.code === "P2022" || error.code === "P2021"))
   ) {
     console.error(error);
     return Response.json(

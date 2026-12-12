@@ -4,6 +4,7 @@ import { apiError, hasAccess, requireApiIdentity } from "@/lib/auth/api-access";
 import { d1Id, d1Json, runD1Batch } from "@/lib/database/d1-atomic";
 import { getPrismaClient } from "@/lib/database/prisma";
 import { d1Database } from "@/lib/runtime-env";
+import { assertCohortSchema } from "@/lib/database/cohort-schema";
 import { assertBillingConfiguration } from "@/lib/validation/billing-config";
 import { assertCohortConsistency } from "@/lib/validation/cohort-consistency";
 
@@ -194,6 +195,7 @@ const includeAll = {
 export async function GET(request: Request, context: { params: Promise<{ budgetId: string }> }) {
   try {
     await requireApiIdentity(request);
+    await assertCohortSchema();
     const { budgetId } = await context.params;
     const budget = await getPrismaClient().cohortBudget.findFirst({
       where: { id: budgetId, deletedAt: null },
@@ -212,6 +214,7 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (!hasAccess(identity, "GESTOR")) throw new Error("FORBIDDEN");
     const { budgetId } = await context.params;
     const input = updateSchema.parse(await request.json());
+    await assertCohortSchema();
     const prisma = getPrismaClient();
     const current = await prisma.cohortBudget.findFirst({
       where: { id: budgetId, deletedAt: null },
