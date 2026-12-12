@@ -6,7 +6,8 @@ import { AdaptiveCashflowPanel } from "./AdaptiveCashflowPanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { calculateBudget, defaultAnnualOverrideForYear, effectiveBadDebtRate, hydrateAnnualOverrides, manualItemAmountForYear, overheadApplies, programTypeParameters, resolvedAnnualOverrideForYear, tuitionForProgramYear } from "@/lib/calculations/budget-engine";
 import { calculateBreakEvenEquivalentEnrollments } from "@/lib/calculations/break-even";
-import { grossEnrollmentPerStudentForProgram, grossTuitionPerStudentForProgram, proportionalTuitionDistribution, rawTuitionDistributionTotal, tuitionInstallmentValue } from "@/lib/calculations/billing";
+import { cohortIncomeMetrics } from "@/lib/calculations/cohort-income-metrics";
+import { grossEnrollmentPerStudentForProgram, proportionalTuitionDistribution, rawTuitionDistributionTotal, tuitionInstallmentValue } from "@/lib/calculations/billing";
 import { detectPotentialDuplicateCosts } from "@/lib/calculations/consolidation";
 import { formatCLP, formatPercent } from "@/lib/calculations/currency";
 import { getActivePeriods, getActiveYears, getAnnualEnrollmentChargePeriods } from "@/lib/calculations/periods";
@@ -309,10 +310,11 @@ export function BudgetWorkspace() {
   const activeBillingPeriods = budget ? getActivePeriods(budget.startYear, budget.startSemester, budget.durationSemesters) : [];
   const rawTuitionDistributionSum = budget ? rawTuitionDistributionTotal(budget) : 0;
   const programTotalTuition = Math.max(0, budget?.programTotalTuition ?? 0);
-  const totalEnrollmentPerStudent = budget ? grossEnrollmentPerStudentForProgram(budget, (year) => budget.annualOverrides.find((annual) => annual.year === year)?.annualEnrollmentFee ?? parameters.annualEnrollmentFee[year] ?? 0) : 0;
-  const grossTuitionPerStudent = budget ? grossTuitionPerStudentForProgram(budget, (year) => resolvedAnnualOverrideForYear(budget, parameters, year).annualTuition) : 0;
+  const totalEnrollmentPerStudent = budget ? grossEnrollmentPerStudentForProgram(budget, (year) => resolvedAnnualOverrideForYear(budget, parameters, year).annualEnrollmentFee) : 0;
+  const grossTuitionPerStudent = result?.pricing.programTotalTuition ?? 0;
   const installmentValue = budget ? tuitionInstallmentValue(grossTuitionPerStudent, 0, budget.tuitionInstallments ?? 1) : 0;
   const cohortTotalExpected = result?.annualFlows.reduce((sum, flow) => sum + flow.totalIncome, 0) ?? 0;
+  const incomeMetrics = budget && result ? cohortIncomeMetrics(result, budget.initialStudents, breakEven) : null;
 
   function setActiveRole(next: AccessRole) {
     setRole(next);
@@ -861,16 +863,32 @@ export function BudgetWorkspace() {
       {([{id:"income",label:"Ingresos y estudiantes"},{id:"costs",label:"Costos"},{id:"flow",label:"Flujo y prorrateo"},{id:"review",label:"Revisión"}] as const).map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} aria-controls={`budget-tab-${item.id}`} className={`button ${tab === item.id ? "primary" : "secondary"}`} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </div>
     <div className="budget-tab-content" id="budget-tab-income" hidden={tab !== "income"}>
+    <section className="panel budget-income-summary" id="resumen" aria-label="Resumen financiero y estudiantes">
+      <h2>Resumen financiero de la cohorte</h2>
+      <p>Viabilidad mínima de dictación · horizonte completo del programa</p>
+      <div className="summary-grid">
+        <div><span>Estudiantes iniciales proyectados</span><strong>{budget.initialStudents}</strong><small>Personas, no equivalentes de arancel.</small></div>
+        <div><span>Matrículas equivalentes proyectadas</span><strong>{incomeMetrics?.equivalent == null ? "—" : incomeMetrics.equivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Arancel después de becas y descuentos, antes de incobrabilidad.</small></div>
+        <div><span>Punto de equilibrio</span><strong>{incomeMetrics?.minimumEquivalent == null ? "No determinado" : incomeMetrics.minimumEquivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Matrículas equivalentes del programa completo.</small></div>
+        <div><span>Holgura / brecha</span><strong>{incomeMetrics?.gap == null ? "—" : (incomeMetrics.gap > 0 ? "+" : "") + incomeMetrics.gap.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{incomeMetrics?.gap == null ? "Sin umbral calculado." : incomeMetrics.gap >= -1e-9 ? "Equivalentes sobre el equilibrio." : "Equivalentes faltantes para cubrir el equilibrio."}</small></div>
+        <div><span>Estudiantes mínimos con beneficios actuales</span><strong>{incomeMetrics?.minimumStudentsAtMix ?? "—"}</strong><small>Estimación manteniendo la composición y proporción de beneficios de la cohorte.</small></div>
+        <div><span>Ingreso presupuestario neto proyectado</span><strong>{formatCLP(cohortTotalExpected)}</strong></div>
+        <div><span>Meta mínima de ingresos netos</span><strong>{incomeMetrics?.minimumBudgetIncome == null ? "—" : formatCLP(incomeMetrics.minimumBudgetIncome)}</strong><small>Incluye matrícula reconocida y otros ingresos; no incluye arrastre como ingreso.</small></div>
+        <div><span>Meta mínima de arancel después de beneficios</span><strong>{incomeMetrics?.minimumTuitionAfterBenefits == null ? "—" : formatCLP(incomeMetrics.minimumTuitionAfterBenefits)}</strong><small>Antes de incobrabilidad.</small></div>
+        <div><span>Saldo final presupuestario</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div>
+      </div>
+      <p className="muted">{breakEven ? "Las metas convierten el equilibrio financiero institucional a equivalentes del ciclo completo. Mantienen los costos fijos, los aportes externos y el arrastre autorizado; los ingresos operacionales y costos variables se escalan con la composición actual. No son una garantía de liquidez ni un número de personas a arancel completo." : "Para este tipo de programa el motor institucional no define un punto de equilibrio comparable. Se muestran los equivalentes de arancel como información descriptiva, sin inventar una meta financiera."}</p>
+      {breakEven?.minimumEquivalentEnrollments != null && <details><summary>Referencia del punto de equilibrio institucional</summary><p>El cálculo y las exportaciones institucionales utilizan como referencia el primer año con arancel y equivalentes positivos: {breakEven.currentEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes proyectados y {breakEven.minimumEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} de equilibrio. La conversión anterior usa el precio del ciclo completo; ambas unidades pueden diferir cuando los beneficios o estudiantes varían por año.</p></details>}
+      <details><summary>Estudiantes y matrículas equivalentes por año</summary><div className="equivalent-grid">{result.annualFlows.map(flow => <div key={flow.year}><span>{flow.year}</span><strong>{flow.equivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes</strong><small>{result.revenueLedger.filter(l=>l.year===flow.year).map(l=>`${l.semester}S: ${l.activeStudents} estudiantes`).join(" · ")}</small></div>)}</div></details>
+    </section>
     <section className="panel budget-income-summary" aria-label="Resumen de cobro">
       <h2>Cuánto se cobra</h2>
       <p>Precio bruto por estudiante durante todo el programa, antes de beneficios; proyección de la cohorte según estudiantes activos por período.</p>
       <div className="summary-grid">
-        <div><span>Estudiantes iniciales</span><strong>{budget.initialStudents}</strong></div>
         <div><span>Arancel / estudiante</span><strong>{formatCLP(grossTuitionPerStudent)}</strong></div>
         <div><span>Matrícula / estudiante</span><strong>{formatCLP(totalEnrollmentPerStudent)}</strong></div>
         <div><span>Total / estudiante</span><strong>{formatCLP(grossTuitionPerStudent + totalEnrollmentPerStudent)}</strong></div>
         <div><span>Cuota de arancel aproximada</span><strong>{formatCLP(installmentValue)}</strong><small>{budget.tuitionInstallments ?? 1} cuotas; no es calendario de recaudación.</small></div>
-        <div><span>Ingreso presupuestario neto de la cohorte</span><strong>{formatCLP(cohortTotalExpected)}</strong></div>
       </div>
       <dl className="budget-income-breakdown">
         <div><dt>Arancel bruto cohorte</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.grossTuition, 0))}</dd></div>
@@ -1178,8 +1196,8 @@ export function BudgetWorkspace() {
     <section className="panel"><h2>Configuración de flujo y prorrateo</h2><div className="form-grid cols-2">        <label>Arrastre autorizado<input disabled={!editable} type="number" value={budget.authorizedInitialCarryover} onChange={(event) => patchBudget({ authorizedInitialCarryover: numberValue(event.target.value) })} /></label></div>      <div className="setting-grid"><CheckSetting label="Incluir arrastre autorizado" note="Suma el arrastre al primer año del flujo." checked={budget.includeAuthorizedCarryover} disabled={!editable} onChange={(value) => patchBudget({ includeAuthorizedCarryover: value })} /><CheckSetting label="Normalizar costos compartidos" note="Evita duplicar costos en consolidación." checked={budget.normalizeSharedCosts} disabled={!editable} onChange={(value) => patchBudget({ normalizeSharedCosts: value })} /><CheckSetting label="Alertar posibles duplicidades" note="Busca coincidencias de gastos entre cohortes." checked={budget.alertPotentialDuplicates} disabled={!editable} onChange={(value) => patchBudget({ alertPotentialDuplicates: value })} /></div>
       <p><Link href={`/consolidado-programa?program=${encodeURIComponent(budget.program.id)}`}>Consultar consolidado del programa</Link></p>
     </section>
-    <section className="panel summary-panel"><SectionHeading number="9" id="resumen" title="Resumen financiero" description="Matrículas equivalentes, ingresos, egresos, punto de equilibrio y saldo final." /><div className="summary-grid"><div><span>Ingresos</span><strong>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.totalIncome, 0))}</strong></div><div><span>Egresos</span><strong>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.totalExpenses, 0))}</strong></div><div><span>Saldo final</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div><div><span>Viabilidad</span><strong>{result.viable === null ? "Informativo" : result.viable ? "Viable" : "No viable"}</strong></div>{breakEven ? <div className="break-even-kpi"><span>Punto de equilibrio</span><strong>{breakEven.minimumEquivalentEnrollments === null ? "No alcanzado" : `${breakEven.minimumEquivalentEnrollments.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} matrículas equivalentes`}</strong><small>{breakEven.minimumEquivalentEnrollments === null ? "No se encontró equilibrio dentro del rango de simulación." : `≈ ${breakEven.minimumWholeStudents} estudiantes a arancel completo`}</small></div> : null}</div>{breakEven ? <div className={`notice ${breakEven.equivalentEnrollmentGap !== null && breakEven.equivalentEnrollmentGap <= 0 ? "success" : "warning"}`}><strong>Viabilidad mínima de dictación</strong><p>El punto de equilibrio considera el horizonte presupuestario completo y se concilia con el saldo final acumulado. Los costos fijos excluyen el overhead variable y la guía de tesis por estudiante; el aporte por matrícula equivalente incorpora el arancel efectivo, la matrícula reconocida y sus costos variables asociados. Los ingresos extraordinarios, el financiamiento institucional y el arrastre autorizado se incorporan sólo cuando forman parte efectiva del flujo final de la cohorte. {breakEven.minimumEquivalentEnrollments !== null ? `Se requieren al menos ${breakEven.minimumEquivalentEnrollments.toLocaleString("es-CL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} matrículas equivalentes (≈ ${breakEven.minimumWholeStudents} estudiantes a arancel completo). La formulación actual alcanza como referencia ${breakEven.currentEquivalentEnrollments.toLocaleString("es-CL", { maximumFractionDigits: 2 })} equivalentes. Aporte arancel: ${formatCLP(breakEven.components.tuitionContribution)} por equivalente; aporte matrícula neta de guía de tesis: ${formatCLP(breakEven.components.enrollmentContribution)} por equivalente.` : "Con los parámetros actuales no es posible determinar un punto de equilibrio positivo."}</p></div> : null}<div className="equivalent-grid">{result.annualFlows.map((flow) => <div key={flow.year}><span>{flow.year}</span><strong>{flow.equivalentEnrollments.toLocaleString("es-CL", { maximumFractionDigits: 1 })} matrículas equivalentes</strong><small>≈ {flow.roundedEquivalentStudents} estudiantes</small></div>)}</div></section>
-    <AdaptiveCashflowPanel budget={budget} result={result} />
+
+    <AdaptiveCashflowPanel budget={budget} result={result} parameters={parameters} />
     </div>
     <div className="budget-tab-content" id="budget-tab-review" hidden={tab !== "review"}>
         {importPendingFields ? <section className="panel import-pending-panel"><div className="notice warning"><strong>Presupuesto importado con datos pendientes de completar</strong><p>{importPendingFields}.</p><small>La importación se conservó como Borrador para no perder la información reconocida. Complete o valide estos campos antes de continuar con el flujo de V°B°.</small>{editable ? <div className="workspace-actions"><button className="button secondary" type="button" onClick={markImportedPendingFieldsReviewed}>Marcar pendientes como revisados</button></div> : null}</div></section> : null}
