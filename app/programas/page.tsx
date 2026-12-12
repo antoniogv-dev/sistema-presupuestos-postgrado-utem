@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { ProgramExercise } from "@/features/programs/components/ProgramExercise";
+import { ImportProgramContext } from "@/features/budgets/components/ImportProgramContext";
+import ImportExportPage from "../importar-exportar/page";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatCLP } from "@/lib/calculations/currency";
-import type { AccessRole, InstitutionalParameters, ProgramCourse, ProgramType, TuitionSource } from "@/lib/calculations/types";
+import type { AccessRole, CohortBudget, InstitutionalParameters, ProgramCourse, ProgramType, TuitionSource } from "@/lib/calculations/types";
 import { CurriculumEditor } from "@/features/programs/components/CurriculumEditor";
-import type { ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
-import { numberValue, responseBody, tuitionSourceFromRecord } from "@/lib/mappers/budget-api";
+import type { ApiBudgetRecord, ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
+import { numberValue, responseBody, toBudget, tuitionSourceFromRecord } from "@/lib/mappers/budget-api";
 import { tuitionSourceForTemplate, tuitionSourceLabel } from "@/lib/programs/tuition-source";
 
 const typeLabels: Record<ProgramType, string> = {
@@ -131,6 +134,10 @@ function canModify(roles: AccessRole[]) {
 
 export default function ProgramsPage() {
   const [records, setRecords] = useState<ApiProgram[]>([]);
+  const [budgets,setBudgets]=useState<CohortBudget[]>([]);
+  const [center,setCenter]=useState("");
+  const [programId,setProgramId]=useState("");
+  const [showImport,setShowImport]=useState(false);
   const [parameters, setParameters] = useState<InstitutionalParameters | null>(null);
   const [identity, setIdentity] = useState<ApiIdentity | null>(null);
   const [loading, setLoading] = useState(true);
@@ -155,17 +162,20 @@ export default function ProgramsPage() {
     setLoading(true);
     setError("");
     try {
-      const [programsResponse, parametersResponse, meResponse] = await Promise.all([
+      const [programsResponse, parametersResponse, meResponse,budgetsResponse] = await Promise.all([
         fetch("/api/programs?includeInactive=1", { cache: "no-store" }),
         fetch("/api/parameters", { cache: "no-store" }),
         fetch("/api/me", { cache: "no-store" }),
+        fetch("/api/budgets",{cache:"no-store"}),
       ]);
-      const [programs, parameterValues, me] = await Promise.all([
+      const [programs, parameterValues, me,budgetRecords] = await Promise.all([
         responseBody<ApiProgram[]>(programsResponse),
         responseBody<InstitutionalParameters>(parametersResponse),
         responseBody<ApiIdentity>(meResponse),
+        responseBody<ApiBudgetRecord[]>(budgetsResponse),
       ]);
       setRecords(programs);
+      setBudgets(budgetRecords.map(toBudget));
       setParameters(parameterValues);
       setIdentity(me);
     } catch (reason) {
@@ -175,7 +185,7 @@ export default function ProgramsPage() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
+  useEffect(() => { const p=new URLSearchParams(window.location.search).get("program"); if(p)setProgramId(p); void load(); }, []);
 
   useEffect(() => {
     if (!showEditor || form.id) return;
@@ -188,8 +198,8 @@ export default function ProgramsPage() {
       .some((value) => value.toLocaleLowerCase("es-CL").includes(search));
     const matchesType = filters.type === "TODOS" || program.type === filters.type;
     const matchesStatus = filters.status === "TODOS" || program.status === filters.status;
-    return matchesSearch && matchesType && matchesStatus;
-  }), [records, filters]);
+    return matchesSearch && matchesType && matchesStatus && (!center||(program.costCenter??"__PENDING__")===center);
+  }), [records, filters,center]);
 
   function startCreate() {
     setMessage("");
@@ -267,6 +277,7 @@ export default function ProgramsPage() {
   }
 
   const roles = identity?.roles ?? [];
+  const activeProgram=records.find(p=>p.id===programId);
 
   return <AppShell>
     <PageHeader
@@ -279,6 +290,10 @@ export default function ProgramsPage() {
     {error ? <div className="notice warning"><strong>Error</strong><p>{error}</p></div> : null}
     {message ? <div className="notice success"><strong>Actualización</strong><p>{message}</p></div> : null}
 
+    {activeProgram&&parameters&&<><div className="workspace-actions"><button className="button secondary" type="button" onClick={()=>{setProgramId("");setShowImport(false);}}>Volver al catálogo</button><Link className="button secondary" href={`/presupuestos?program=${encodeURIComponent(activeProgram.id)}`}>Formulación individual</Link></div><p><strong>Centro de costo actual:</strong> {activeProgram.costCenter||"Pendiente"} · {activeProgram.code}</p>
+      <ProgramExercise key={activeProgram.id} budgets={budgets} parameters={parameters} programId={activeProgram.id} programName={activeProgram.name} canImport={roles.includes("CREADOR")||roles.includes("GESTOR")||roles.includes("ADMIN")} onImport={()=>setShowImport(true)}/>
+      {showImport&&<section className="panel"><div className="panel-title"><h2>Carga en {activeProgram.name}</h2><button className="button secondary" type="button" onClick={()=>setShowImport(false)}>Cerrar carga</button></div><ImportProgramContext.Provider value={{programId:activeProgram.id,costCenter:activeProgram.costCenter,onImported:()=>void load()}}><ImportExportPage/></ImportProgramContext.Provider></section>}
+    </>}
     {showEditor ? <section className="panel program-editor">
       <div className="panel-title"><div><h2>{form.id ? "Modificar programa" : "Agregar programa"}</h2><p>Complete la ficha y defina la fuente del arancel anual.</p></div><button className="button secondary" type="button" onClick={() => setShowEditor(false)}>Cerrar</button></div>
       <form onSubmit={save}>
@@ -324,6 +339,7 @@ export default function ProgramsPage() {
     <section className="panel">
       <div className="panel-title"><div><h2>Buscar y filtrar</h2><p>Defina los criterios y pulse “Aplicar filtros”.</p></div></div>
       <div className="filter-bar program-filter-bar">
+        <label>Centro de costo actual<select value={center} onChange={e=>{setCenter(e.target.value);setProgramId("");setShowImport(false);}}><option value="">Todos</option>{[...new Set(records.map(p=>p.costCenter??"__PENDING__"))].sort().map(c=><option key={c} value={c}>{c==="__PENDING__"?"Sin centro registrado":c}</option>)}</select></label>
         <label>Buscar programa<input type="search" placeholder="Código, nombre, director o facultad" value={draftFilters.search} onChange={(event) => setDraftFilters({ ...draftFilters, search: event.target.value })} /></label>
         <label>Tipo<select value={draftFilters.type} onChange={(event) => setDraftFilters({ ...draftFilters, type: event.target.value as Filters["type"] })}><option value="TODOS">Todos</option>{Object.entries(typeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label>Estado<select value={draftFilters.status} onChange={(event) => setDraftFilters({ ...draftFilters, status: event.target.value as Filters["status"] })}><option value="TODOS">Todos</option>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
@@ -345,7 +361,7 @@ export default function ProgramsPage() {
             <td>{program.versionLabel ?? "1"}</td>
             <td>{typeLabels[program.type]}</td><td>{program.faculty}</td><td>{program.director}</td><td>{program.officialDurationSemesters} semestres</td>
             <td className="numeric">{formatCLP(numberValue(tuition2027?.amount))}</td><td>{tuitionSourceLabel(source)}</td><td>{program.curriculumCourses?.length ?? 0} registros</td><td><StatusBadge status={statusLabels[program.status]} /></td>
-            <td><button className="text-button" type="button" disabled={!canModify(roles)} onClick={() => startEdit(program)}>Modificar programa</button><div className="program-context-links"><Link href={`/presupuestos?program=${encodeURIComponent(program.id)}`}>Presupuestos</Link><Link href={`/consolidado-programa?program=${encodeURIComponent(program.id)}`}>Consolidado</Link><Link href="/seguimiento">Pendientes e historial</Link>{program.type === "MAGISTER_PROFESIONAL" ? <Link href="/planes-anuales">Planes anuales</Link> : null}</div></td>
+            <td><button className="text-button" type="button" disabled={!canModify(roles)} onClick={() => startEdit(program)}>Modificar programa</button><div className="program-context-links"><button className="button primary" type="button" onClick={()=>{setProgramId(program.id);setShowImport(false);window.scrollTo({top:0,behavior:"smooth"});}}>Abrir ficha y presupuestos</button><Link href={`/consolidado-programa?program=${encodeURIComponent(program.id)}`}>Piloto de prorrateo</Link><Link href="/seguimiento">Pendientes e historial</Link>{program.type === "MAGISTER_PROFESIONAL" ? <Link href="/planes-anuales">Planes anuales</Link> : null}</div></td>
           </tr>;
         }) : <tr><td colSpan={12}>{loading ? "Cargando programas…" : "No hay programas que coincidan con los filtros."}</td></tr>}
       </tbody></table></div>
