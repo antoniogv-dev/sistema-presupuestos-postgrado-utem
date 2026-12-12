@@ -158,3 +158,39 @@ export function buildConsolidationGroups(budgets: CohortBudget[], parameters: In
     ...programGroups,
   ];
 }
+
+export type ExerciseScope = "WORK" | "APPROVED";
+export const PENDING_COST_CENTER = "__PENDING__";
+export function exerciseCostCenter(budget:CohortBudget,year:number){
+  const item=budget.historicalCostCenters?.[String(year)];
+  return item?.code.trim()&&item.evidence.trim()?item:null;
+}
+export function exerciseSelection(budgets:CohortBudget[],scope:ExerciseScope){
+  return selectCohorts(budgets.map(b=>({...b,programId:b.program.id})),scope);
+}
+export function exerciseYears(budgets:CohortBudget[],parameters:InstitutionalParameters){
+  return [...new Set(budgets.filter(b=>!b.deletedAt).flatMap(b=>[...calculateBudget(b,parameters).years,...b.manualItems.map(i=>i.year),...b.externalIncome.map(i=>i.year)]))].sort((a,b)=>b-a);
+}
+export function exerciseConsolidation(budgets:CohortBudget[],parameters:InstitutionalParameters,year:number,scope:ExerciseScope,programId="",center=""){
+  const selection=exerciseSelection(budgets.filter(b=>!programId||b.program.id===programId),scope);
+  const rows=selection.selected.flatMap(b=>{
+    const cc=exerciseCostCenter(b,year);
+    if(center&&(cc?.code??PENDING_COST_CENTER)!==center)return [];
+    const flow=calculateBudget(b,parameters).annualFlows.find(f=>f.year===year);
+    if(!flow||(!flow.totalIncome&&!flow.totalExpenses))return [];
+    const income=Math.round(flow.totalIncome),expenses=Math.round(flow.totalExpenses);
+    return [{budgetId:b.id,cohortId:b.cohortId??b.id,cohort:b.cohortName,programId:b.program.id,programCode:b.program.code,start:`${b.startYear}-${b.startSemester}S`,academicVersion:b.programVersionLabel,revision:b.cohortRevision??1,editVersion:b.version,status:b.status,center:cc?.code??PENDING_COST_CENTER,evidence:cc?.evidence??"",income,expenses,net:income-expenses}];
+  });
+  const totals=rows.reduce((t,r)=>({income:t.income+r.income,expenses:t.expenses+r.expenses,net:t.net+r.net}),{income:0,expenses:0,net:0});
+  const centers=[...new Set(rows.map(r=>r.center))].map(code=>({code,...rows.filter(r=>r.center===code).reduce((t,r)=>({income:t.income+r.income,expenses:t.expenses+r.expenses,net:t.net+r.net}),{income:0,expenses:0,net:0})}));
+  // No new proration: the exercise displays original cohort amounts. Legacy normalization remains in the existing institutional view.
+  const obligations=selection.selected.flatMap(b=>{
+    if(center&&(exerciseCostCenter(b,year)?.code??PENDING_COST_CENTER)!==center)return [];
+    const result=calculateBudget(b,parameters);
+    if(result.annualFlows.some(f=>f.year===year))return [];
+    return [...b.manualItems.filter(i=>i.year===year).map(i=>({budgetId:b.id,cohort:b.cohortName,label:i.name,amount:i.amount,kind:"Gasto fuera del flujo"})),...b.externalIncome.filter(i=>i.year===year).map(i=>({budgetId:b.id,cohort:b.cohortName,label:i.description,amount:i.amountPerStudent*(i.type==="Financiamiento institucional"?1:i.students),kind:"Ingreso fuera del flujo"}))];
+  });
+  const legacy=selection.selected.filter(b=>b.legacyCohortIdentity||!b.cohortId);
+  const ambiguous=legacy.filter(b=>selection.selected.some(other=>other.id!==b.id&&other.program.id===b.program.id&&other.startYear===b.startYear&&other.startSemester===b.startSemester));
+  return {year,scope,programId,center,rows,totals,centers,obligations,ambiguous,excluded:selection.excluded};
+}
