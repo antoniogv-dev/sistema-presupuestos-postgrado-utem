@@ -14,6 +14,7 @@ import { parseApprovedFlowText, reconcileAnnualSourceFlows } from "@/lib/import/
 import { applyApprovedParameters, approvedAnnualFields, approvedSemesterFields, type AnnualMemoInput, type SemesterMemoInput } from "@/lib/import/approved-parameter-overrides";
 import type { ApiBudgetRecord, ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
 import { responseBody, toBudget, toProgram } from "@/lib/mappers/budget-api";
+import { hasExistingImportCohort } from "@/lib/import/import-cohort-identity";
 import { buildDashboardOffer2027 } from "@/lib/integrations/dashboard-offer-2027";
 
 const numberOr = (value: unknown, fallback: number) => typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -154,6 +155,7 @@ export default function ImportExportPage() {
   const [messageTone, setMessageTone] = useState<"info" | "warning" | "error">("info");
   const [loading, setLoading] = useState(true);
   const [analysis, setAnalysis] = useState<ImportedBudgetAnalysis | null>(null);
+  const [sourceDigest, setSourceDigest] = useState("");
   const [importProgramId, setImportProgramId] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -255,9 +257,12 @@ export default function ImportExportPage() {
     if (!file) return;
     setAnalyzing(true);
     setAnalysis(null);
+    setSourceDigest("");
     showMessage("");
     try {
       const next = await analyzeBudgetFile(file);
+      const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+      setSourceDigest(Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, "0")).join(""));
       setAnalysis(next);
       setMemoFlowText("");
       setAnnualMemoInput({});
@@ -291,15 +296,19 @@ export default function ImportExportPage() {
     const program = programs.find((item) => item.id === importProgramId);
     if (!program) return;
     const historicalYear = Number(confirmedYear);
+    const detectedCode = normalizeProgramMatch(analysis.programCode);
+    if (detectedCode && programs.some(item => normalizeProgramMatch(item.code) === detectedCode && item.id !== program.id)) {
+      showMessage("El código del archivo corresponde a otro programa. Corrija la selección antes de importar.", "warning");
+      return;
+    }
+    if (program.type === "DOCTORADO" && (analysis.startYear === undefined || analysis.startYear < 2027) && !historicalImport) {
+      showMessage("Para una cohorte doctoral histórica, confirme año, semestre y antecedentes de origen en el modo de continuidad.", "warning");
+      return;
+    }
     if (historicalImport && (!Number.isInteger(historicalYear) || historicalYear < 2000 || historicalYear > 2100 || !confirmedVersion.trim() || !memoNumber.trim() || !memoDate)) {
       showMessage("Para registrar una cohorte de continuidad, confirme año, semestre, versión académica, número y fecha del memorándum.", "warning");
       return;
     }
-    if (historicalImport && budgets.some((budget) => !budget.deletedAt && budget.status !== "Reemplazado" && budget.program.id === program.id && budget.startYear === historicalYear && budget.startSemester === Number(confirmedSemester) && budget.programVersionLabel.trim() === confirmedVersion.trim())) {
-      showMessage("Ya existe un presupuesto de esa versión y cohorte. Revise el registro existente antes de importar un ajuste; no se creará un duplicado.", "warning");
-      return;
-    }
-    if (!window.confirm(`Se creará un nuevo presupuesto en estado Borrador para ${program.code}. El archivo original no se modifica. ${historicalImport ? "La aprobación externa se deberá conciliar y validar antes de incorporar el presupuesto al consolidado formal. " : ""}¿Continuar?`)) return;
     setImporting(true);
     showMessage("");
     try {
@@ -317,6 +326,25 @@ export default function ImportExportPage() {
         sourceAnalysis.initialStudents = students;
       }
       const basePrepared = prepareImportedBudget(sourceAnalysis, program, parameters);
+      const candidate = { programId: program.id, startYear: basePrepared.startYear, startSemester: basePrepared.startSemester };
+      const current = await responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets", { cache: "no-store" }));
+      if (hasExistingImportCohort(current.map(toBudget).map(row => ({ ...row, programId: row.program.id })), candidate)) {
+        throw new Error("Ya existe una cohorte con este programa, año y semestre. Revise el presupuesto existente; no se creará otro por cambiar la versión.");
+      }
+      // Pilot guard: do not silently apply contemporary annual defaults to historical doctoral cohorts.
+      if (program.type === "DOCTORADO" && candidate.startYear < 2027) {
+        const years = getActiveYears(getActivePeriods(candidate.startYear, candidate.startSemester, basePrepared.durationSemesters));
+        const monetaryFields = ["annualTuition", "annualEnrollmentFee", "directTeachingHourValue", "maintenanceScholarshipMonthlyValue", "annualDirection", "annualAssistance", "thesisGuidancePerGraduatingStudent", "annualOperational", "annualSoftware", "annualDiffusion", "annualCongressesInternships"] as const;
+        const missing = years.flatMap(year => monetaryFields.filter(field => {
+          const value = sourceAnalysis.annualValues.find(row => row.year === year)?.[field];
+          const explicit = annualMemoInput[year + ":" + field]?.trim();
+          const resolved = explicit ? Number(explicit) : value;
+          return typeof resolved !== "number" || !Number.isFinite(resolved) || resolved < 0 ||
+            (["annualTuition", "annualEnrollmentFee", "maintenanceScholarshipMonthlyValue"].includes(field) && resolved === 0);
+        }).map(field => year + ": " + field));
+        if (missing.length) throw new Error("Faltan parámetros históricos verificables o existen ceros que el motor actual reemplazaría por referencias: " + missing.join(", ") + ". Complete los datos en el archivo de origen o en el respaldo antes de importar.");
+      }
+      if (!window.confirm(`Confirme programa ${program.code} · ${program.name}, cohorte ${candidate.startYear}-${candidate.startSemester}S, versión ${basePrepared.programVersionLabel}. Se creará un borrador; conserve el archivo original. ¿Continuar?`)) return;
       const memoAdjustments = historicalImport
         ? applyApprovedParameters(basePrepared.annualOverrides, basePrepared.semesters, annualMemoInput, semesterMemoInput)
         : { annualOverrides: basePrepared.annualOverrides, semesters: basePrepared.semesters, changes: [] };
@@ -325,7 +353,7 @@ export default function ImportExportPage() {
       const prepared = { ...basePrepared, annualOverrides: memoAdjustments.annualOverrides, semesters: memoAdjustments.semesters, enrollmentRecognitionRate: enrollmentRate };
       const adjustmentNote = historicalImport ? ` Parámetros expresos del memorándum aplicados con prioridad sobre el Excel: ${JSON.stringify({ annual: memoAdjustments.changes, initialStudents: approvedInitialStudents.trim() || null, enrollmentRecognitionPercent: approvedEnrollmentRecognition.trim() || null })}.` : "";
       const comparisonNote = historicalImport && reconciliation.length ? ` Conciliación de totales de origen: ${JSON.stringify(reconciliation)}. Los totales oficiales prevalecen; comprobar que el modelo ajustado reproduce dichos importes sin partidas de compensación.` : "";
-      const provenance = historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "";
+      const provenance = (sourceDigest ? ` SHA-256 del archivo original: ${sourceDigest}. Conservar el archivo original como respaldo externo.` : "") + (historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "");
       const pendingNote = pendingFields.length
         ? ` Campos pendientes de completar: ${pendingFields.join(", ")}.`
         : "";
@@ -338,6 +366,8 @@ export default function ImportExportPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           programId: program.id,
+          rejectDuplicateImportCohort: true,
+          annualOverrides: historicalImport ? prepared.annualOverrides : undefined,
           cohortName: prepared.cohortName,
           startYear: prepared.startYear,
           startSemester: prepared.startSemester,
