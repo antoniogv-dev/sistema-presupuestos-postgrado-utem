@@ -4,6 +4,7 @@ import { apiError, hasAnyAccess, requireApiIdentity } from "@/lib/auth/api-acces
 import { d1Id, d1Json, runD1Batch } from "@/lib/database/d1-atomic";
 import { getPrismaClient } from "@/lib/database/prisma";
 import { d1Database } from "@/lib/runtime-env";
+import { hasExistingImportCohort } from "@/lib/import/import-cohort-identity";
 import { assertBillingConfiguration } from "@/lib/validation/billing-config";
 
 const annualOverrideSchema = z.object({
@@ -38,6 +39,7 @@ const annualOverrideSchema = z.object({
 });
 
 const createSchema = z.object({
+  rejectDuplicateImportCohort: z.boolean().default(false),
   programId: z.string().min(1),
   cohortName: z.string().trim().min(3),
   startYear: z.number().int().min(2000).max(2100),
@@ -146,6 +148,15 @@ export async function POST(request: Request) {
       select: { id: true, code: true, type: true, versionLabel: true },
     });
     if (!program) throw new Error("NOT_FOUND");
+    if (input.rejectDuplicateImportCohort) {
+      const records = await prisma.cohortBudget.findMany({
+        where: { programId: input.programId, startYear: input.startYear, startSemester: input.startSemester, deletedAt: null },
+        select: { programId: true, startYear: true, startSemester: true, status: true, deletedAt: true },
+      });
+      if (hasExistingImportCohort(records, input)) {
+        return Response.json({ error: "Ya existe una cohorte para este programa y período." }, { status: 409 });
+      }
+    }
     const cohortPrefix = input.cohortName.trim().split(/[\s·|/]+/)[0]?.toUpperCase() ?? "";
     if (cohortPrefix) {
       const programCodes = await prisma.program.findMany({ select: { id: true, code: true } });

@@ -295,7 +295,6 @@ interface WorkbookSheetSpec {
  * La primera hoja mantiene el flujo + todos los parámetros completos.
  */
 export function createFinancialReportXlsx(report: FinancialReport, parameterReport?: ParameterReport): Uint8Array {
-  const now = new Date().toISOString();
   const sheets: WorkbookSheetSpec[] = parameterReport
     ? [
         { name: "Presupuesto completo", xml: buildCompleteBudgetSheet(report, parameterReport) },
@@ -343,6 +342,11 @@ export function createFinancialReportXlsx(report: FinancialReport, parameterRepo
     );
   }
 
+  return packageWorkbook(report.title, sheets);
+}
+
+function packageWorkbook(title: string, sheets: WorkbookSheetSpec[]): Uint8Array {
+  const now = new Date().toISOString();
   const worksheetOverrides = sheets.map((_, index) =>
     `<Override PartName="/xl/worksheets/sheet${index + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
   ).join("");
@@ -357,7 +361,7 @@ export function createFinancialReportXlsx(report: FinancialReport, parameterRepo
   const files: Array<{ name: string; data: string | Uint8Array }> = [
     { name: "[Content_Types].xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${worksheetOverrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>` },
     { name: "_rels/.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/></Relationships>` },
-    { name: "docProps/core.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xml(report.title)}</dc:title><dc:creator>UTEM · Escuela de Postgrado</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>` },
+    { name: "docProps/core.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xml(title)}</dc:title><dc:creator>UTEM · Escuela de Postgrado</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${now}</dcterms:created></cp:coreProperties>` },
     { name: "docProps/app.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Sistema de Presupuestos de Postgrado UTEM</Application></Properties>` },
     { name: "xl/workbook.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews><sheets>${workbookSheets}</sheets></workbook>` },
     { name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${worksheetRelationships}<Relationship Id="${stylesRelId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` },
@@ -366,4 +370,26 @@ export function createFinancialReportXlsx(report: FinancialReport, parameterRepo
 
   sheets.forEach((sheet, index) => files.push({ name: `xl/worksheets/sheet${index + 1}.xml`, data: sheet.xml }));
   return zip(files);
+}
+
+/** Supplemental allocation workbook; existing institutional formats remain unchanged. */
+export interface TableWorkbookSheet { name:string; rows:(string|number)[][]; }
+export function createTableWorkbookXlsx(title:string, tables:TableWorkbookSheet[]):Uint8Array {
+  if(!tables.length)throw new Error("El libro debe incluir una hoja.");
+  const used=new Set<string>();
+  const sheets=tables.map((table,index)=>{
+    const base=table.name.replace(/[\\/:?*\[\]]/g," ").trim().slice(0,31)||`Hoja ${index+1}`;
+    let name=base,n=1;
+    while(used.has(name.toLowerCase()))name=base.slice(0,26)+"-"+(++n);
+    used.add(name.toLowerCase());
+    const width=Math.max(1,...table.rows.map(row=>row.length));
+    const body=table.rows.map((row,i)=>`<row r="${i+1}">${row.map((value,j)=>{
+      const cell=columnName(j+1)+(i+1);
+      return typeof value==="number"
+        ? `<c r="${cell}" s="10"><v>${Number.isFinite(value)?value:0}</v></c>`
+        : `<c r="${cell}" t="inlineStr" s="${i===0?1:2}"><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
+    }).join("")}</row>`).join("");
+    return {name,xml:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${columnName(width)}${Math.max(1,table.rows.length)}"/><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="1" width="38" customWidth="1"/><col min="2" max="${Math.max(2,width)}" width="23" customWidth="1"/></cols><sheetData>${body}</sheetData></worksheet>`};
+  });
+  return packageWorkbook(title,sheets);
 }
