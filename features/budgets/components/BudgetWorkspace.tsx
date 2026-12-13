@@ -860,48 +860,9 @@ export function BudgetWorkspace() {
       <div className="workspace-actions"><button className="button primary" type="button" disabled={!editable || saving || blockingIntegrityIssues.length > 0} onClick={() => void saveBudget()}>{saving ? "Guardando…" : "Guardar cambios"}</button><button className="button secondary" type="button" disabled={!canCreate(roles)} onClick={() => void createBudget()}>Nuevo presupuesto</button><Link className="button secondary" href="/importar-exportar">Importar presupuesto</Link></div>
     </section>
     <div className="budget-edit-tabs" role="group" aria-label="Secciones del presupuesto">
-      {([{id:"income",label:"Ingresos y estudiantes"},{id:"costs",label:"Costos"},{id:"flow",label:"Flujo y prorrateo"},{id:"review",label:"Revisión"}] as const).map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} aria-controls={`budget-tab-${item.id}`} className={`button ${tab === item.id ? "primary" : "secondary"}`} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      {([{id:"income",label:"Matrícula, arancel e ingresos"},{id:"costs",label:"Costos"},{id:"flow",label:"Flujo y prorrateo"},{id:"review",label:"Revisión"}] as const).map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} aria-controls={`budget-tab-${item.id}`} className={`button ${tab === item.id ? "primary" : "secondary"}`} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </div>
     <div className="budget-tab-content" id="budget-tab-income" hidden={tab !== "income"}>
-    <section className="panel budget-income-summary" id="resumen" aria-label="Resumen financiero y estudiantes">
-      <h2>Resumen financiero de la cohorte</h2>
-      <p>Viabilidad mínima de dictación · horizonte completo del programa</p>
-      <div className="summary-grid">
-        <div><span>Estudiantes iniciales proyectados</span><strong>{budget.initialStudents}</strong><small>Personas, no equivalentes de arancel.</small></div>
-        <div><span>Matrículas equivalentes proyectadas</span><strong>{incomeMetrics?.equivalent == null ? "—" : incomeMetrics.equivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Arancel después de becas y descuentos, antes de incobrabilidad.</small></div>
-        <div><span>Punto de equilibrio</span><strong>{incomeMetrics?.minimumEquivalent == null ? "No determinado" : incomeMetrics.minimumEquivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Matrículas equivalentes del programa completo.</small></div>
-        <div><span>Holgura / brecha</span><strong>{incomeMetrics?.gap == null ? "—" : (incomeMetrics.gap > 0 ? "+" : "") + incomeMetrics.gap.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{incomeMetrics?.gap == null ? "Sin umbral calculado." : incomeMetrics.gap >= -1e-9 ? "Equivalentes sobre el equilibrio." : "Equivalentes faltantes para cubrir el equilibrio."}</small></div>
-        <div><span>Estudiantes mínimos con beneficios actuales</span><strong>{incomeMetrics?.minimumStudentsAtMix ?? "—"}</strong><small>Estimación manteniendo la composición y proporción de beneficios de la cohorte.</small></div>
-        <div><span>Ingreso presupuestario neto proyectado</span><strong>{formatCLP(cohortTotalExpected)}</strong></div>
-        <div><span>Meta mínima de ingresos netos</span><strong>{incomeMetrics?.minimumBudgetIncome == null ? "—" : formatCLP(incomeMetrics.minimumBudgetIncome)}</strong><small>Incluye matrícula reconocida y otros ingresos; no incluye arrastre como ingreso.</small></div>
-        <div><span>Meta mínima de arancel después de beneficios</span><strong>{incomeMetrics?.minimumTuitionAfterBenefits == null ? "—" : formatCLP(incomeMetrics.minimumTuitionAfterBenefits)}</strong><small>Antes de incobrabilidad.</small></div>
-        <div><span>Saldo final presupuestario</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div>
-      </div>
-      <p className="muted">{breakEven ? "Las metas convierten el equilibrio financiero institucional a equivalentes del ciclo completo. Mantienen los costos fijos, los aportes externos y el arrastre autorizado; los ingresos operacionales y costos variables se escalan con la composición actual. No son una garantía de liquidez ni un número de personas a arancel completo." : "Para este tipo de programa el motor institucional no define un punto de equilibrio comparable. Se muestran los equivalentes de arancel como información descriptiva, sin inventar una meta financiera."}</p>
-      {breakEven?.minimumEquivalentEnrollments != null && <details><summary>Referencia del punto de equilibrio institucional</summary><p>El cálculo y las exportaciones institucionales utilizan como referencia el primer año con arancel y equivalentes positivos: {breakEven.currentEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes proyectados y {breakEven.minimumEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} de equilibrio. La conversión anterior usa el precio del ciclo completo; ambas unidades pueden diferir cuando los beneficios o estudiantes varían por año.</p></details>}
-      <details><summary>Estudiantes y matrículas equivalentes por año</summary><div className="equivalent-grid">{result.annualFlows.map(flow => <div key={flow.year}><span>{flow.year}</span><strong>{flow.equivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes</strong><small>{result.revenueLedger.filter(l=>l.year===flow.year).map(l=>`${l.semester}S: ${l.activeStudents} estudiantes`).join(" · ")}</small></div>)}</div></details>
-    </section>
-    <section className="panel budget-income-summary" aria-label="Resumen de cobro">
-      <h2>Cuánto se cobra</h2>
-      <p>Precio bruto por estudiante durante todo el programa, antes de beneficios; proyección de la cohorte según estudiantes activos por período.</p>
-      <div className="summary-grid">
-        <div><span>Arancel / estudiante</span><strong>{formatCLP(grossTuitionPerStudent)}</strong></div>
-        <div><span>Matrícula / estudiante</span><strong>{formatCLP(totalEnrollmentPerStudent)}</strong></div>
-        <div><span>Total / estudiante</span><strong>{formatCLP(grossTuitionPerStudent + totalEnrollmentPerStudent)}</strong></div>
-        <div><span>Cuota de arancel aproximada</span><strong>{formatCLP(installmentValue)}</strong><small>{budget.tuitionInstallments ?? 1} cuotas; no es calendario de recaudación.</small></div>
-      </div>
-      <dl className="budget-income-breakdown">
-        <div><dt>Arancel bruto cohorte</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.grossTuition, 0))}</dd></div>
-        <div><dt>Matrícula bruta cohorte</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.grossEnrollmentFee, 0))}</dd></div>
-        <div><dt>Descuentos de arancel</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.discounts, 0))}</dd></div>
-        <div><dt>Beca interna de arancel</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.internalTuitionScholarships, 0))}</dd></div>
-        <div><dt>Incobrabilidad</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.badDebt, 0))}</dd></div>
-        <div><dt>Arancel neto esperado</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.netTuitionIncome, 0))}</dd></div>
-        <div><dt>Matrícula reconocida</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.recognizedEnrollmentFee, 0))}</dd></div>
-        <div><dt>Otros ingresos y financiamiento</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.externalIncome + flow.institutionalFinancing + flow.otherIncome, 0))}</dd></div>
-      </dl>
-      <small>Fuente arancel: {programTotalPricing ? "Precio total definido en la cohorte" : tuitionSourceLabel(budget.program.tuitionSource ?? "PROPIO")}. Los importes anuales editados prevalecen sobre las referencias institucionales.</small>
-    </section>
     <section className="panel">
       <SectionHeading number="1" id="identificacion" title="Datos de la cohorte" description="Programa, cohorte, duración y versión del plan/programa." />
       <div className="form-grid cols-4">
@@ -919,7 +880,7 @@ export function BudgetWorkspace() {
       {budget.program.type === "MAGISTER_PROFESIONAL" && budget.startSemester === 2 ? <div className="workspace-actions"><button className="button secondary" type="button" disabled={!editable} onClick={normalizeSecondSemesterBudget}>Normalizar costos del inicio 2S</button><small>Para cohortes ya configuradas: prorratea honorarios continuos según 0,5 / 1 / 0,5 en programas de cuatro semestres y evita sumar otro arancel anual. No altera otras cohortes ni aplica cambios sin guardar.</small></div> : null}
     </section>
       <section className="panel annual-parameter-panel billing-architecture-panel">
-        <h3>Estructura de cobro</h3>
+        <h2>Matrícula y arancel</h2>
         <p>El precio académico y su reconocimiento presupuestario se administran por separado. El año calendario determina cuándo se reconoce el ingreso, no el precio total del programa.</p>
 
         <div className="form-grid cols-4">
@@ -998,6 +959,45 @@ export function BudgetWorkspace() {
           </tr>;
         }) : <tr><td colSpan={6}>No hay ingresos extraordinarios ni financiamiento institucional.</td></tr>}
       </tbody></table></div>
+    </section>
+    <section className="panel budget-income-summary" id="resumen" aria-label="Resumen financiero y estudiantes">
+      <h2>Resumen financiero de la cohorte</h2>
+      <p>Viabilidad mínima de dictación · horizonte completo del programa</p>
+      <div className="summary-grid">
+        <div><span>Estudiantes iniciales proyectados</span><strong>{budget.initialStudents}</strong><small>Personas, no equivalentes de arancel.</small></div>
+        <div><span>Matrículas equivalentes proyectadas</span><strong>{incomeMetrics?.equivalent == null ? "—" : incomeMetrics.equivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Arancel después de becas y descuentos, antes de incobrabilidad.</small></div>
+        <div><span>Punto de equilibrio</span><strong>{incomeMetrics?.minimumEquivalent == null ? "No determinado" : incomeMetrics.minimumEquivalent.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>Matrículas equivalentes del programa completo.</small></div>
+        <div><span>Holgura / brecha</span><strong>{incomeMetrics?.gap == null ? "—" : (incomeMetrics.gap > 0 ? "+" : "") + incomeMetrics.gap.toLocaleString("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{incomeMetrics?.gap == null ? "Sin umbral calculado." : incomeMetrics.gap >= -1e-9 ? "Equivalentes sobre el equilibrio." : "Equivalentes faltantes para cubrir el equilibrio."}</small></div>
+        <div><span>Estudiantes mínimos con beneficios actuales</span><strong>{incomeMetrics?.minimumStudentsAtMix ?? "—"}</strong><small>Estimación manteniendo la composición y proporción de beneficios de la cohorte.</small></div>
+        <div><span>Ingreso presupuestario neto proyectado</span><strong>{formatCLP(cohortTotalExpected)}</strong></div>
+        <div><span>Meta mínima de ingresos netos</span><strong>{incomeMetrics?.minimumBudgetIncome == null ? "—" : formatCLP(incomeMetrics.minimumBudgetIncome)}</strong><small>Incluye matrícula reconocida y otros ingresos; no incluye arrastre como ingreso.</small></div>
+        <div><span>Meta mínima de arancel después de beneficios</span><strong>{incomeMetrics?.minimumTuitionAfterBenefits == null ? "—" : formatCLP(incomeMetrics.minimumTuitionAfterBenefits)}</strong><small>Antes de incobrabilidad.</small></div>
+        <div><span>Saldo final presupuestario</span><strong>{formatCLP(result.finalAccumulatedFlow)}</strong></div>
+      </div>
+      <p className="muted">{breakEven ? "Las metas convierten el equilibrio financiero institucional a equivalentes del ciclo completo. Mantienen los costos fijos, los aportes externos y el arrastre autorizado; los ingresos operacionales y costos variables se escalan con la composición actual. No son una garantía de liquidez ni un número de personas a arancel completo." : "Para este tipo de programa el motor institucional no define un punto de equilibrio comparable. Se muestran los equivalentes de arancel como información descriptiva, sin inventar una meta financiera."}</p>
+      {breakEven?.minimumEquivalentEnrollments != null && <details><summary>Referencia del punto de equilibrio institucional</summary><p>El cálculo y las exportaciones institucionales utilizan como referencia el primer año con arancel y equivalentes positivos: {breakEven.currentEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes proyectados y {breakEven.minimumEquivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} de equilibrio. La conversión anterior usa el precio del ciclo completo; ambas unidades pueden diferir cuando los beneficios o estudiantes varían por año.</p></details>}
+      <details><summary>Estudiantes y matrículas equivalentes por año</summary><div className="equivalent-grid">{result.annualFlows.map(flow => <div key={flow.year}><span>{flow.year}</span><strong>{flow.equivalentEnrollments.toLocaleString("es-CL",{maximumFractionDigits:2})} equivalentes</strong><small>{result.revenueLedger.filter(l=>l.year===flow.year).map(l=>`${l.semester}S: ${l.activeStudents} estudiantes`).join(" · ")}</small></div>)}</div></details>
+    </section>
+    <section className="panel budget-income-summary" aria-label="Resumen de cobro">
+      <h2>Cuánto se cobra</h2>
+      <p>Precio bruto por estudiante durante todo el programa, antes de beneficios; proyección de la cohorte según estudiantes activos por período.</p>
+      <div className="summary-grid">
+        <div><span>Arancel / estudiante</span><strong>{formatCLP(grossTuitionPerStudent)}</strong></div>
+        <div><span>Matrícula / estudiante</span><strong>{formatCLP(totalEnrollmentPerStudent)}</strong></div>
+        <div><span>Total / estudiante</span><strong>{formatCLP(grossTuitionPerStudent + totalEnrollmentPerStudent)}</strong></div>
+        <div><span>Cuota de arancel aproximada</span><strong>{formatCLP(installmentValue)}</strong><small>{budget.tuitionInstallments ?? 1} cuotas; no es calendario de recaudación.</small></div>
+      </div>
+      <dl className="budget-income-breakdown">
+        <div><dt>Arancel bruto cohorte</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.grossTuition, 0))}</dd></div>
+        <div><dt>Matrícula bruta cohorte</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.grossEnrollmentFee, 0))}</dd></div>
+        <div><dt>Descuentos de arancel</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.discounts, 0))}</dd></div>
+        <div><dt>Beca interna de arancel</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.internalTuitionScholarships, 0))}</dd></div>
+        <div><dt>Incobrabilidad</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.badDebt, 0))}</dd></div>
+        <div><dt>Arancel neto esperado</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.netTuitionIncome, 0))}</dd></div>
+        <div><dt>Matrícula reconocida</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.recognizedEnrollmentFee, 0))}</dd></div>
+        <div><dt>Otros ingresos y financiamiento</dt><dd>{formatCLP(result.annualFlows.reduce((sum, flow) => sum + flow.externalIncome + flow.institutionalFinancing + flow.otherIncome, 0))}</dd></div>
+      </dl>
+      <small>Fuente arancel: {programTotalPricing ? "Precio total definido en la cohorte" : tuitionSourceLabel(budget.program.tuitionSource ?? "PROPIO")}. Los importes anuales editados prevalecen sobre las referencias institucionales.</small>
     </section>
     </div>
     <div className="budget-tab-content" id="budget-tab-costs" hidden={tab !== "costs"}>

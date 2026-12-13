@@ -1265,3 +1265,53 @@ html[data-theme="dark"] .billing-architecture-panel { background:linear-gradient
 .cashflow-checkbox input { width:auto; }
 .cashflow-responsive { max-width:100%; overflow-x:auto; }
 @media(max-width:640px){ .cashflow-clean th:first-child { min-width:145px; max-width:190px; white-space:normal; } }
+
+/* Edición neutra · capa de presentación sobre el motor vigente. */
+:root, html[data-theme="light"] {
+  --ink:#172331; --muted:#4d5967; --line:#dedbd4; --line-strong:#c7c1b6;
+  --surface:#fffefa; --surface-subtle:#fcfbf8; --surface-muted:#f0efec; --surface-raised:#ffffff;
+  --navy:#12386b; --navy-dark:#0e2b52; --blue:#12386b; --focus:#175bc3;
+  --budget-rail:#f0efec; --budget-rail-active:#e6e3dd; --budget-button:#12386b;
+  --budget-button-hover:#0e2b52; --budget-on-button:#fff;
+}
+html[data-theme="dark"] {
+  --ink:#e5e7eb; --muted:#aeb6c2; --line:#353a41; --line-strong:#606974;
+  --surface:#1b1e22; --surface-subtle:#16191d; --surface-muted:#202429; --surface-raised:#272b30;
+  --navy:#b8c9df; --blue:#b8c9df; --focus:#acc4ea;
+  --budget-rail:#101215; --budget-rail-active:#262c35; --budget-button:#354862;
+  --budget-button-hover:#425877; --budget-on-button:#f3f5f8;
+}
+body, html[data-theme="dark"] body { background:var(--surface-subtle); }
+.app-shell .sidebar, html[data-theme="dark"] .app-shell .sidebar {
+  background:var(--budget-rail); color:var(--ink); border-right-color:var(--line); overflow-y:auto;
+}
+.app-shell .sidebar .brand { border-bottom-color:var(--line); }
+.app-shell .sidebar .brand-copy strong { color:var(--ink); }
+.app-shell .sidebar .nav-link, html[data-theme="dark"] .app-shell .sidebar .nav-link { color:var(--ink); }
+.app-shell .sidebar .nav-link:hover, .app-shell .sidebar .nav-link.active,
+html[data-theme="dark"] .app-shell .sidebar .nav-link:hover, html[data-theme="dark"] .app-shell .sidebar .nav-link.active {
+  background:var(--budget-rail-active); color:var(--ink); border-color:var(--line);
+}
+.app-shell .sidebar .nav-link.active { box-shadow:inset 3px 0 0 var(--blue); }
+.app-shell .sidebar .nav-section-label, .app-shell .sidebar .nav-icon { color:var(--muted); }
+.app-shell .sidebar .sidebar-product-card, html[data-theme="dark"] .app-shell .sidebar .sidebar-product-card {
+  background:transparent; border-color:var(--line);
+}
+.app-shell .sidebar .sidebar-product-card strong, html[data-theme="dark"] .app-shell .sidebar .sidebar-product-card strong { color:var(--ink); }
+.app-shell .sidebar .sidebar-product-card small, html[data-theme="dark"] .app-shell .sidebar .sidebar-product-card small { color:var(--muted); }
+.app-shell .topbar, html[data-theme="dark"] .app-shell .topbar { background:var(--surface-subtle); border-bottom-color:var(--line); }
+.app-shell .global-search > input, html[data-theme="dark"] .app-shell .global-search > input { background:var(--surface); border-color:var(--line-strong); }
+.app-shell .data-table thead th, html[data-theme="dark"] .app-shell .data-table thead th {
+  background:var(--surface-muted); color:var(--ink); border-color:var(--line);
+}
+.app-shell .button.primary { background:var(--budget-button); border-color:var(--budget-button); color:var(--budget-on-button); box-shadow:none; }
+.app-shell .button.primary:hover:not(:disabled) { background:var(--budget-button-hover); border-color:var(--budget-button-hover); }
+.app-shell .button.secondary, html[data-theme="dark"] .app-shell .button.secondary {
+  background:var(--surface); color:var(--ink); border-color:var(--line-strong);
+}
+.app-shell .button.secondary:hover:not(:disabled) { background:var(--surface-muted); }
+.app-shell .button:focus-visible, .app-shell .nav-link:focus-visible, .app-shell .theme-toggle:focus-visible {
+  outline:2px solid var(--focus); outline-offset:2px;
+}
+.budget-workspace-tabbed .budget-edit-tabs { border-bottom:1px solid var(--line); padding-bottom:8px; }
+.budget-workspace-tabbed .budget-edit-tabs button[aria-pressed="true"] { border-bottom:3px solid var(--focus); }

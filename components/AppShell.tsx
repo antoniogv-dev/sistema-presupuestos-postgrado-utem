@@ -58,8 +58,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
-    const stored = window.localStorage.getItem("postgrado-budget-theme");
-    const nextTheme = stored === "dark" ? "dark" : "light";
+    let stored: string | null = null;
+    try { stored = window.localStorage.getItem("postgrado-budget-theme"); } catch { /* Conservar el acceso aunque el almacenamiento esté bloqueado. */ }
+    const nextTheme = stored === "dark" || stored === "light" ? stored : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     setTheme(nextTheme);
     document.documentElement.dataset.theme = nextTheme;
   }, []);
@@ -68,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const nextTheme = theme === "dark" ? "light" : "dark";
     setTheme(nextTheme);
     document.documentElement.dataset.theme = nextTheme;
-    window.localStorage.setItem("postgrado-budget-theme", nextTheme);
+    try { window.localStorage.setItem("postgrado-budget-theme", nextTheme); } catch { /* El modo sigue funcionando en esta vista. */ }
   }
 
   useEffect(() => {
@@ -88,7 +89,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const visibleItems = useMemo(() => items.filter(([href]) => href !== "/administracion" || identity?.roles.includes("ADMIN")), [identity]);
   const searchResults = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/consolidado"].includes(href));
+    if (!normalized) return visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/seguimiento", "/consolidado"].includes(href));
     return visibleItems.filter(([, label]) => label.toLowerCase().includes(normalized)).slice(0, 6);
   }, [query, visibleItems]);
 
@@ -118,14 +119,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <nav>
           <span className="nav-section-label">Gestión</span>
-          {visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/consolidado"].includes(href)).map(([href, label, icon]) => {
+          {visibleItems.filter(([href]) => ["/", "/programas", "/presupuestos", "/seguimiento", "/consolidado"].includes(href)).map(([href, label, icon]) => {
             const active = href === "/" ? pathname === "/" : (pathname === href || pathname.startsWith(`${href}/`));
-            return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
+            return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
           })}
-          <span className="nav-section-label nav-section-spacer">Configuración</span>
-          {visibleItems.filter(([href]) => ["/parametros", "/administracion"].includes(href)).map(([href, label, icon]) => {
+          <span className="nav-section-label nav-section-spacer">Herramientas</span>
+          {visibleItems.filter(([href]) => !["/", "/programas", "/presupuestos", "/seguimiento", "/consolidado"].includes(href)).map(([href, label, icon]) => {
             const active = pathname.startsWith(href);
-            return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
+            return <Link key={href} href={href} className={active ? "nav-link active" : "nav-link"} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></Link>;
           })}
         </nav>
         <div className="sidebar-product-card">
@@ -145,7 +146,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {searchOpen ? <div className="search-popover" role="listbox" aria-label="Resultados de búsqueda">{searchResults.length ? searchResults.map(([href, label, icon]) => <button key={href} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { setSearchOpen(false); setQuery(""); router.push(href); }}><span className="nav-icon"><NavIcon name={icon} /></span><span>{label}</span></button>) : <span className="search-empty">Sin coincidencias</span>}</div> : null}
           </form>
           <span className="engine-pill" aria-label="Estado del motor financiero"><i aria-hidden="true" />Motor v13 adaptable</span>
-          <button className="theme-toggle transition-all duration-150 ease-enterprise" type="button" onClick={toggleTheme} aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"} title={theme === "dark" ? "Modo claro" : "Modo oscuro"}>
+          <button className="theme-toggle transition-all duration-150 ease-enterprise" type="button" onClick={toggleTheme} aria-pressed={theme === "dark"} aria-label={theme === "dark" ? "Cambiar a modo claro" : "Cambiar a modo oscuro"} title={theme === "dark" ? "Modo claro" : "Modo oscuro"}>
             <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
           </button>
           <div className="user-chip" aria-label="Usuario actual">
