@@ -1,0 +1,27 @@
+rules:
+  - id: utem-no-prisma-unsafe-sql
+    languages: [typescript, javascript]
+    message: Usar consultas parametrizadas; no usar API raw insegura.
+    severity: ERROR
+    metadata:
+      owasp: "A05:2025 Injection"
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$queryRawUnsafe(...)
+          - pattern: $DB.$executeRawUnsafe(...)
+  - id: utem-no-browser-html-injection
+    languages: [typescript, javascript]
+    message: Revisar sanitización de HTML antes de introducirlo en el DOM.
+    severity: WARNING
+    metadata:
+      owasp: "A05:2025 Injection"
+    pattern-either:
+      - pattern: $EL.innerHTML = $DATA
+      - pattern: $EL.outerHTML = $DATA
+      - pattern: $EL.insertAdjacentHTML(...)
+    paths:
+      include:
+        - app/**
+        - features/**
+        - components/**
+        - lib/**

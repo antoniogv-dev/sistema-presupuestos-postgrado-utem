@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
+import { ImportProgramContext } from "@/features/budgets/components/ImportProgramContext";
+import { formatCLP } from "@/lib/calculations/currency";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { calculateBudget, defaultAnnualOverrideForYear, overheadApplies, programTypeParameters } from "@/lib/calculations/budget-engine";
@@ -50,7 +52,7 @@ function completeSemester(
 
 function cleanAnnualPatch(value: ImportedBudgetAnalysis["annualValues"][number] | undefined): Partial<BudgetAnnualOverride> {
   if (!value) return {};
-  return Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== "year" && typeof item === "number" && Number.isFinite(item))) as Partial<BudgetAnnualOverride>;
+  return Object.fromEntries(Object.entries(value).filter(([key, item]) => key !== "year" && (typeof item === "boolean" || (typeof item === "number" && Number.isFinite(item))))) as Partial<BudgetAnnualOverride>;
 }
 
 const roundClp = (value: number) => Math.max(0, Math.round(Number.isFinite(value) ? value : 0));
@@ -146,6 +148,11 @@ function prepareImportedBudget(
 }
 
 export default function ImportExportPage() {
+  const embedded=useContext(ImportProgramContext);
+  const [mode,setMode]=useState<"NEW"|"REVISION">("NEW");
+  const [revisionOf,setRevisionOf]=useState("");
+  const [openingName,setOpeningName]=useState("");
+  const [costCenters,setCostCenters]=useState<NonNullable<CohortBudget["historicalCostCenters"]>>({});
   const [budgets, setBudgets] = useState<CohortBudget[]>([]);
   const [programs, setPrograms] = useState<Program[]>([]);
   const [identity, setIdentity] = useState<ApiIdentity | null>(null);
@@ -213,6 +220,7 @@ export default function ImportExportPage() {
       const mappedPrograms = programRecords.map(toProgram);
       setBudgets(mapped);
       setPrograms(mappedPrograms);
+      if(embedded) setImportProgramId(embedded.programId);
       setIdentity(me);
       setParameters(parameterValues);
       setSelectedId((current) => current && mapped.some((item) => item.id === current) ? current : mapped[0]?.id ?? "");
@@ -280,7 +288,9 @@ export default function ImportExportPage() {
         return candidate === importedName || candidate.includes(importedName) || importedName.includes(candidate);
       }) : undefined;
       const matchedProgram = byCode ?? byName;
-      setImportProgramId(matchedProgram?.id ?? "");
+      setImportProgramId(embedded?.programId ?? matchedProgram?.id ?? "");
+      setOpeningName(next.cohortName?.includes("?")?"":next.cohortName??"");
+      setMode("NEW");setRevisionOf("");setCostCenters({});
       showMessage(matchedProgram
         ? `Archivo analizado localmente: ${next.recognized.length} variables reconocidas, confianza ${next.confidence} %. Programa reconocido: ${matchedProgram.code} · ${matchedProgram.name}. Revise la vista previa antes de crear el borrador.`
         : `Archivo analizado localmente: ${next.recognized.length} variables reconocidas, confianza ${next.confidence} %. No se asignó un programa automáticamente; seleccione explícitamente el programa correcto antes de importar.`);
@@ -328,20 +338,26 @@ export default function ImportExportPage() {
       const basePrepared = prepareImportedBudget(sourceAnalysis, program, parameters);
       const destinationProgramId = program.id;
       const candidate = { programId: destinationProgramId, startYear: basePrepared.startYear, startSemester: basePrepared.startSemester };
-      const current = await responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets", { cache: "no-store" }));
-      if (hasExistingImportCohort(current.map(toBudget).map(row => ({ ...row, programId: row.program.id })), candidate)) {
-        throw new Error("Ya existe una cohorte con este programa, año y semestre. Revise el presupuesto existente; no se creará otro por cambiar la versión.");
-      }
-      // Pilot guard: do not silently apply contemporary annual defaults to historical doctoral cohorts.
-      if (program.type === "DOCTORADO" && candidate.startYear < 2027) {
+      const current = (await responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets", { cache: "no-store" }))).map(toBudget);
+      const duplicate=hasExistingImportCohort(current.map(row=>({...row,programId:row.program.id})),candidate);
+      const target=current.find(b=>b.id===revisionOf);
+      if(mode==="REVISION"&&(!target||!target.cohortId||target.program.id!==candidate.programId||target.startYear!==candidate.startYear||target.startSemester!==candidate.startSemester||target.status==="Reemplazado"))throw new Error("Seleccione una revisión vigente de la misma cohorte.");
+      if(mode==="NEW"&&duplicate&&!openingName.trim())throw new Error("Indique un nombre de apertura distinto, por ejemplo 2027-1S B.");
+      if(mode==="NEW"&&duplicate&&!window.confirm("Ya existen aperturas con este inicio. Confirme que el archivo corresponde a una NUEVA cohorte independiente, no a una revisión."))return;
+      const cohortLabel=mode==="REVISION"&&target?target.cohortName:openingName.trim()||basePrepared.cohortName;
+      const supportedCenters={...(mode==="REVISION"?target?.historicalCostCenters??{}:{}),...Object.fromEntries(Object.entries(costCenters).filter(([,v])=>v.code.trim()&&v.evidence.trim()))};
+      if(sourceDigest&&current.some(b=>b.program.id===program.id&&b.notes?.includes(sourceDigest))&&!window.confirm("El archivo coincide con un origen ya registrado. Revise si corresponde importar una revisión o una nueva apertura. ¿Continuar de manera expresa?"))return;
+      // Historical cohorts of every program type require explicit values before importing.
+      if (candidate.startYear < 2027) {
         const years = getActiveYears(getActivePeriods(candidate.startYear, candidate.startSemester, basePrepared.durationSemesters));
-        const monetaryFields = ["annualTuition", "annualEnrollmentFee", "directTeachingHourValue", "maintenanceScholarshipMonthlyValue", "annualDirection", "annualAssistance", "thesisGuidancePerGraduatingStudent", "annualOperational", "annualSoftware", "annualDiffusion", "annualCongressesInternships"] as const;
+        const monetaryFields = ["annualTuition", "annualEnrollmentFee", "directTeachingHourValue", "synchronousTeachingHourValue", "asynchronousTeachingHourValue", "maintenanceScholarshipMonthlyValue", "annualDirection", "annualAssistance", "thesisGuidancePerGraduatingStudent", "annualOperational", "annualSoftware", "annualDiffusion", "annualCongressesInternships"] as const;
         const missing = years.flatMap(year => monetaryFields.filter(field => {
+          if(field==="maintenanceScholarshipMonthlyValue"&&program.type==="MAGISTER_PROFESIONAL")return false;
           const value = sourceAnalysis.annualValues.find(row => row.year === year)?.[field];
           const explicit = annualMemoInput[year + ":" + field]?.trim();
           const resolved = explicit ? Number(explicit) : value;
           return typeof resolved !== "number" || !Number.isFinite(resolved) || resolved < 0 ||
-            (["annualTuition", "annualEnrollmentFee", "maintenanceScholarshipMonthlyValue"].includes(field) && resolved === 0);
+            (["annualTuition", "annualEnrollmentFee", "maintenanceScholarshipMonthlyValue","synchronousTeachingHourValue","asynchronousTeachingHourValue"].includes(field) && resolved === 0);
         }).map(field => year + ": " + field));
         if (missing.length) throw new Error("Faltan parámetros históricos verificables o existen ceros que el motor actual reemplazaría por referencias: " + missing.join(", ") + ". Complete los datos en el archivo de origen o en el respaldo antes de importar.");
       }
@@ -351,10 +367,11 @@ export default function ImportExportPage() {
         : { annualOverrides: basePrepared.annualOverrides, semesters: basePrepared.semesters, changes: [] };
       const enrollmentRate = historicalImport && approvedEnrollmentRecognition.trim() ? Number(approvedEnrollmentRecognition) / 100 : basePrepared.enrollmentRecognitionRate;
       if (!Number.isFinite(enrollmentRate) || enrollmentRate < 0 || enrollmentRate > 1) throw new Error("Reconocimiento aprobado de matrícula inválido.");
-      const prepared = { ...basePrepared, annualOverrides: memoAdjustments.annualOverrides, semesters: memoAdjustments.semesters, enrollmentRecognitionRate: enrollmentRate };
+      const prepared = { ...basePrepared, cohortName:cohortLabel, annualOverrides: memoAdjustments.annualOverrides, semesters: memoAdjustments.semesters, enrollmentRecognitionRate: enrollmentRate };
       const adjustmentNote = historicalImport ? ` Parámetros expresos del memorándum aplicados con prioridad sobre el Excel: ${JSON.stringify({ annual: memoAdjustments.changes, initialStudents: approvedInitialStudents.trim() || null, enrollmentRecognitionPercent: approvedEnrollmentRecognition.trim() || null })}.` : "";
       const comparisonNote = historicalImport && reconciliation.length ? ` Conciliación de totales de origen: ${JSON.stringify(reconciliation)}. Los totales oficiales prevalecen; comprobar que el modelo ajustado reproduce dichos importes sin partidas de compensación.` : "";
-      const provenance = (sourceDigest ? ` SHA-256 del archivo original: ${sourceDigest}. Conservar el archivo original como respaldo externo.` : "") + (historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "");
+      const sourceTotalsNote=analysis.annualSourceFlows?.length?` Totales originales reconocidos (sin alterar): ${JSON.stringify(analysis.annualSourceFlows)}.`:"";
+      const provenance = sourceTotalsNote + (sourceDigest ? ` SHA-256 del archivo original: ${sourceDigest}. Conservar el archivo original como respaldo externo.` : "") + (historicalImport ? ` Origen: presupuesto de continuidad ajustado; memorándum N.º ${memoNumber.trim()}, fecha ${memoDate}.${memoReference.trim() ? ` Referencia documental: ${memoReference.trim()}.` : ""} Aprobación externa informada, pendiente de conciliación y validación institucional en el sistema. Revisar costos compartidos antes de activar normalización.${comparisonNote}${adjustmentNote}` : "");
       const pendingNote = pendingFields.length
         ? ` Campos pendientes de completar: ${pendingFields.join(", ")}.`
         : "";
@@ -367,7 +384,8 @@ export default function ImportExportPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           programId: program.id,
-          rejectDuplicateImportCohort: true,
+          revisionOfBudgetId: mode==="REVISION"?revisionOf:undefined,
+          historicalCostCenters: supportedCenters,
           cohortName: prepared.cohortName,
           startYear: prepared.startYear,
           startSemester: prepared.startSemester,
@@ -380,7 +398,7 @@ export default function ImportExportPage() {
           deliveryModality: prepared.deliveryModality,
           authorizedInitialCarryover: 0,
           includeAuthorizedCarryover: true,
-          normalizeSharedCosts: !historicalImport,
+          normalizeSharedCosts: !historicalImport && candidate.startYear>=2027,
           alertPotentialDuplicates: true,
           appliedTemplateId: null,
           appliedTemplateVersion: null,
@@ -403,7 +421,7 @@ export default function ImportExportPage() {
         annualOverrides: prepared.annualOverrides,
         authorizedInitialCarryover: 0,
         includeAuthorizedCarryover: true,
-        normalizeSharedCosts: !historicalImport,
+        normalizeSharedCosts: !historicalImport && candidate.startYear>=2027,
         alertPotentialDuplicates: true,
         notes: `Importado desde ${analysis.fileName}. Revise los parámetros antes de enviar a V°B°.${pendingNote}${provenance}`,
         changeNote: `Importación controlada desde ${analysis.fileName}`,
@@ -461,6 +479,7 @@ export default function ImportExportPage() {
       }
       await load();
       setSelectedId(created.id);
+      embedded?.onImported();
       const baseMessage = pendingFields.length
         ? `Presupuesto importado como Borrador con información parcial. Se reconocieron ${analysis.recognized.length} variables. Pendiente de completar: ${pendingFields.join(", ")}.`
         : `Presupuesto importado como Borrador. Se reconocieron ${analysis.recognized.length} variables; revise el nuevo presupuesto antes de guardarlo o enviarlo a flujo de aprobación.`;
@@ -481,10 +500,10 @@ export default function ImportExportPage() {
     }
   }
 
-  return <AppShell>
-    <PageHeader eyebrow="Interoperabilidad" title="Importar y exportar" description="Importación local con reconocimiento de variables y exportaciones desde los presupuestos almacenados en D1." />
+  const content=<>
+    {!embedded&&<PageHeader eyebrow="Interoperabilidad" title="Importar y exportar" description="Importación local con reconocimiento de variables y exportaciones desde los presupuestos almacenados en D1." />}
     {message ? <div className={`notice ${messageTone}`}><p>{message}</p></div> : null}
-    <div className="dashboard-grid import-export-grid">
+    <div className={embedded?"":"dashboard-grid import-export-grid"}>
       <section className="panel import-budget-panel">
         <div className="panel-title"><div><h2>Importar presupuesto</h2><p>Seleccione un archivo local. El sistema lo analiza en el navegador, identifica variables presupuestarias y sólo crea un Borrador después de su confirmación.</p></div></div>
         <div className="upload-zone active-upload-zone">
@@ -502,10 +521,19 @@ export default function ImportExportPage() {
             <div><span>Hojas leídas</span><strong>{analysis.sheetNames.length}</strong></div>
           </div>
           <div className="form-grid cols-3">
-            <label>Programa destino<select value={importProgramId} onChange={(event) => setImportProgramId(event.target.value)}><option value="">Seleccione</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.code} · {program.name}</option>)}</select><small>{analysis.programCode || analysis.programName ? `Detectado: ${analysis.programCode ?? ""} ${analysis.programName ?? ""}` : selectedImportProgram ? `Resuelto manualmente: ${selectedImportProgram.code} · ${selectedImportProgram.name}` : "No identificado automáticamente; seleccione manualmente."}</small></label>
+            <label>Programa destino<select disabled={!!embedded} value={importProgramId} onChange={(event) => setImportProgramId(event.target.value)}><option value="">Seleccione</option>{programs.map((program) => <option key={program.id} value={program.id}>{program.code} · {program.name}</option>)}</select><small>{analysis.programCode || analysis.programName ? `Detectado: ${analysis.programCode ?? ""} ${analysis.programName ?? ""}` : selectedImportProgram ? `Resuelto manualmente: ${selectedImportProgram.code} · ${selectedImportProgram.name}` : "No identificado automáticamente; seleccione manualmente."}</small></label>
             <label>Cohorte detectada<div className="input-like">{analysis.cohortName && !analysis.cohortName.includes("?") ? analysis.cohortName : `${analysis.startYear ?? "?"}-${analysis.startSemester ?? "?"}S`}</div></label>
             <label>Estudiantes iniciales<div className="input-like">{analysis.initialStudents ?? "No identificado"}</div></label>
           </div>
+          <div className="form-grid cols-2">
+            <label>Tipo de carga<select value={mode} onChange={e=>{setMode(e.target.value as "NEW"|"REVISION");setRevisionOf("");}}><option value="NEW">Nueva cohorte</option><option value="REVISION">Nueva revisión</option></select></label>
+            {mode==="NEW"?<label>Nombre de apertura<input value={openingName} onChange={e=>setOpeningName(e.target.value)} placeholder="Ej. 2027-1S B"/></label>:<label>Cohorte de origen<select value={revisionOf} onChange={e=>setRevisionOf(e.target.value)}><option value="">Seleccione identidad existente</option>{budgets.filter(b=>b.program.id===importProgramId&&b.status!=="Reemplazado"&&b.cohortId).map(b=><option key={b.id} value={b.id}>{b.cohortName} · R{b.cohortRevision??1} · {b.status}</option>)}</select></label>}
+          </div>
+          <p>Centro actual preseleccionado como contexto: <strong>{embedded?.costCenter||selectedImportProgram?.costCenter||"Pendiente"}</strong>. No se atribuye a ejercicios históricos sin respaldo.</p>
+          <h3>Centros de costo respaldados por ejercicio</h3>
+          {[...new Set([...analysis.annualValues.map(a=>a.year),...(analysis.annualSourceFlows??[]).map(a=>a.year)])].sort((a,b)=>a-b).map(year=><div key={year} className="form-grid cols-2"><label>{year} · Centro histórico<input value={costCenters[year]?.code??""} placeholder={embedded?.costCenter??"Pendiente"} onChange={e=>setCostCenters(prev=>({...prev,[year]:{code:e.target.value,evidence:prev[year]?.evidence??""}}))}/></label><label>Referencia documental<input value={costCenters[year]?.evidence??""} onChange={e=>setCostCenters(prev=>({...prev,[year]:{code:prev[year]?.code??"",evidence:e.target.value}}))}/></label></div>)}
+          <h3>Totales reconocidos del archivo</h3>
+          {analysis.annualSourceFlows?.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Año</th><th>Ingresos</th><th>Gastos</th><th>Resultado</th></tr></thead><tbody>{analysis.annualSourceFlows.map(f=><tr key={f.year}><td>{f.year}</td>{[f.income,f.costs,f.net].map((v,i)=><td key={i}>{v==null?"No identificado":formatCLP(v)}</td>)}</tr>)}</tbody></table></div>:<p>El archivo no permitió reconocer totales completos; revise la vista previa y la conciliación antes de aprobar.</p>}
           <div className="notice info">
             <label><input type="checkbox" checked={historicalImport} onChange={(event) => setHistoricalImport(event.target.checked)} /> Importar presupuesto de continuidad / versión previamente aprobada</label>
             <p>Confirme la identidad académica y registre el antecedente de aprobación. El Excel se analiza como fuente presupuestaria; el memorándum se referencia para la conciliación, sin aprobar automáticamente el registro ni modificar el archivo original.</p>
@@ -546,7 +574,7 @@ export default function ImportExportPage() {
         <div className="notice info"><strong>Reconocimiento adaptable</strong><p>El motor usa nombres y estructura de las hojas, no una única posición fija de celdas. El presupuesto de ejemplo que usted suba servirá para ampliar los alias y reglas específicas sin cambiar este flujo de importación.</p></div>
       </section>
 
-      <section className="panel">
+      {!embedded&&<section className="panel">
         <div className="panel-title"><div><h2>Exportaciones</h2><p>Seleccione un presupuesto para exportar su flujo individual o auditoría.</p></div></div>
         <label>Presupuesto<select value={selectedId} disabled={loading || !budgets.length} onChange={(event) => setSelectedId(event.target.value)}><option value="">Seleccione</option>{budgets.map((budget) => <option key={budget.id} value={budget.id}>{budget.program.code} · {budget.cohortName} · Versión {budget.programVersionLabel} · R{budget.version}</option>)}</select></label>
         <div className="notice info"><strong>Sincronizar oferta 2027 con Dashboard de Matrícula</strong><p>Descarga un JSON de intercambio desde presupuestos reales D1: punto de equilibrio financiero, arancel total por cohorte, meta de arancel neto de descuentos, matrícula inicial y advertencias. No incluye RUT ni registros individuales. En el dashboard, use «Importar presupuestos 2027» para revisar y confirmar los programas.</p><div className="workspace-actions"><button type="button" className="button primary" disabled={loading || !budgets.length} onClick={exportDashboardOffer2027}>Exportar oferta 2027 para dashboard</button></div></div>
@@ -558,7 +586,8 @@ export default function ImportExportPage() {
           <button type="button" disabled={!institutional?.rows.length} onClick={() => institutional && void runExport(() => downloadConsolidationCsv(institutional), "Consolidado institucional aprobado exportado a CSV.")}><span><strong>Consolidado institucional · datos</strong><small>CSV por año para análisis complementario</small></span><span>Exportar CSV</span></button>
           <button type="button" disabled={!selected} onClick={() => selected && void runExport(() => downloadAuditCsv(selected), "Detalle de auditoría exportado a CSV.")}><span><strong>Detalle de auditoría</strong><small>CSV de revisiones y cambios de flujo</small></span><span>Exportar CSV</span></button>
         </div>
-      </section>
+      </section>}
     </div>
-  </AppShell>;
+  </>;
+  return embedded?content:<AppShell>{content}</AppShell>;
 }

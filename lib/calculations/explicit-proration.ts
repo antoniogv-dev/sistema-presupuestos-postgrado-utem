@@ -1,20 +1,20 @@
 export type ProrationScope = "WORK" | "APPROVED";
 export interface CohortIdentity {
   id: string; programId: string; startYear: number; startSemester: number; status: string;
-  version: number; updatedAt?: string; createdAt?: string; deletedAt?: string;
+  version: number; cohortId?: string; cohortRevision?: number; legacyCohortIdentity?: boolean; updatedAt?: string; createdAt?: string; deletedAt?: string;
 }
 export interface ProrationCohort { id: string; programId: string; activePeriods: string[]; flows: {year:number; income:number; expenses:number}[]; }
 export interface ProrationSource { id:string; cohortId:string; period:string; amount:number; label:string; }
 export interface SharedExpense { id:string; label:string; period:string; amount:number; participantIds:string[]; sourceIds:string[]; }
 export interface ProrationRow { cohortId:string; year:number; income:number; originalExpenses:number; removed:number; allocated:number; expenses:number; net:number; }
 export interface ProrationDetail { id:string; label:string; period:string; amount:number; sourceIds:string[]; allocations:{cohortId:string; removed:number; allocated:number; beneficiary:boolean}[]; }
-export function selectCohorts<T extends CohortIdentity>(cohorts:T[], scope:ProrationScope) {
-  const eligible = cohorts.filter(c => !c.deletedAt && c.status !== "Reemplazado" && (scope === "APPROVED" ? c.status === "Aprobado" : ["Borrador", "Observado", "En revisión", "Aprobado"].includes(c.status)));
+export function selectCohorts<T extends CohortIdentity>(cohorts:T[], scope:ProrationScope | "ACTIVE") {
+  const eligible = cohorts.filter(c => !c.deletedAt && c.status !== "Reemplazado" && (scope === "APPROVED" ? c.status === "Aprobado" : (scope === "ACTIVE" ? ["Observado", "En revisión", "Aprobado"] : ["Borrador", "Observado", "En revisión", "Aprobado"]).includes(c.status)));
   const byIdentity = new Map<string,T>();
   const excluded:T[] = [];
-  const ordered = eligible.slice().sort((a,b) => (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? "") || b.version-a.version || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ordered = eligible.slice().sort((a,b) => (b.cohortRevision ?? 1)-(a.cohortRevision ?? 1) || b.version-a.version || (b.updatedAt ?? b.createdAt ?? "").localeCompare(a.updatedAt ?? a.createdAt ?? "") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   for (const c of ordered) {
-    const key = JSON.stringify([c.programId,c.startYear,c.startSemester]);
+    const key = JSON.stringify([c.programId,c.cohortId || c.id]);
     if (byIdentity.has(key)) excluded.push(c);
     else byIdentity.set(key,c);
   }

@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
+import { ProgramExercise } from "@/features/programs/components/ProgramExercise";
+import { ImportProgramContext } from "@/features/budgets/components/ImportProgramContext";
+import ImportExportPage from "../importar-exportar/page";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatCLP } from "@/lib/calculations/currency";
-import type { AccessRole, InstitutionalParameters, ProgramCourse, ProgramType, TuitionSource } from "@/lib/calculations/types";
+import type { AccessRole, CohortBudget, InstitutionalParameters, ProgramCourse, ProgramType, TuitionSource } from "@/lib/calculations/types";
 import { CurriculumEditor } from "@/features/programs/components/CurriculumEditor";
-import type { ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
-import { numberValue, responseBody, tuitionSourceFromRecord } from "@/lib/mappers/budget-api";
+import type { ApiBudgetRecord, ApiIdentity, ApiProgram } from "@/lib/mappers/budget-api";
+import { numberValue, responseBody, toBudget, tuitionSourceFromRecord } from "@/lib/mappers/budget-api";
 import { tuitionSourceForTemplate, tuitionSourceLabel } from "@/lib/programs/tuition-source";
 
 const typeLabels: Record<ProgramType, string> = {
@@ -131,6 +134,13 @@ function canModify(roles: AccessRole[]) {
 
 export default function ProgramsPage() {
   const [records, setRecords] = useState<ApiProgram[]>([]);
+  const [budgets,setBudgets]=useState<CohortBudget[]>([]);
+  const [center,setCenter]=useState("");
+  const [catalogError,setCatalogError]=useState("");
+  const [budgetError,setBudgetError]=useState("");
+  const [budgetLoading,setBudgetLoading]=useState(true);
+  const [programId,setProgramId]=useState("");
+  const [showImport,setShowImport]=useState(false);
   const [parameters, setParameters] = useState<InstitutionalParameters | null>(null);
   const [identity, setIdentity] = useState<ApiIdentity | null>(null);
   const [loading, setLoading] = useState(true);
@@ -152,8 +162,9 @@ export default function ProgramsPage() {
   }, [parameters]);
 
   async function load() {
-    setLoading(true);
-    setError("");
+    setLoading(true);setBudgetLoading(true);
+    setError("");setCatalogError("");setBudgetError("");
+    // The catalogue does not depend on the budget API being available.
     try {
       const [programsResponse, parametersResponse, meResponse] = await Promise.all([
         fetch("/api/programs?includeInactive=1", { cache: "no-store" }),
@@ -169,13 +180,32 @@ export default function ProgramsPage() {
       setParameters(parameterValues);
       setIdentity(me);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "No fue posible cargar los programas.");
+      setCatalogError(reason instanceof Error ? reason.message : "No fue posible cargar los programas.");
     } finally {
       setLoading(false);
     }
+    try {
+      const budgetRecords = await responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets",{cache:"no-store"}));
+      setBudgets(budgetRecords.map(toBudget));
+    } catch(reason) {
+      setBudgetError(reason instanceof Error?reason.message:"No fue posible cargar los presupuestos.");
+    } finally { setBudgetLoading(false); }
   }
 
-  useEffect(() => { void load(); }, []);
+  function changeCatalogCenter(value:string){
+    setCenter(value);
+    try{sessionStorage.setItem("utem:programas:centro",value);}catch{/* Storage may be disabled. */}
+  }
+
+  function openProgram(id:string){
+    setProgramId(id);setShowImport(false);
+    const url=new URL(window.location.href);
+    if(id)url.searchParams.set("program",id);else url.searchParams.delete("program");
+    window.history.replaceState(window.history.state,"",url);
+    if(id)window.scrollTo({top:0,behavior:"smooth"});
+  }
+
+  useEffect(() => { const p=new URLSearchParams(window.location.search).get("program"); if(p)setProgramId(p); try{setCenter(sessionStorage.getItem("utem:programas:centro")??"");}catch{/* Storage may be disabled. */} void load(); }, []);
 
   useEffect(() => {
     if (!showEditor || form.id) return;
@@ -188,8 +218,8 @@ export default function ProgramsPage() {
       .some((value) => value.toLocaleLowerCase("es-CL").includes(search));
     const matchesType = filters.type === "TODOS" || program.type === filters.type;
     const matchesStatus = filters.status === "TODOS" || program.status === filters.status;
-    return matchesSearch && matchesType && matchesStatus;
-  }), [records, filters]);
+    return matchesSearch && matchesType && matchesStatus && (!center||(program.costCenter??"__PENDING__")===center);
+  }), [records, filters,center]);
 
   function startCreate() {
     setMessage("");
@@ -267,6 +297,7 @@ export default function ProgramsPage() {
   }
 
   const roles = identity?.roles ?? [];
+  const activeProgram=records.find(p=>p.id===programId);
 
   return <AppShell>
     <PageHeader
@@ -276,9 +307,15 @@ export default function ProgramsPage() {
       actions={<button className="button primary" type="button" disabled={!canCreate(roles)} onClick={startCreate}>Agregar programa</button>}
     />
 
+    {catalogError&&<div className="notice warning" role="alert"><strong>No se pudieron cargar los datos del catálogo</strong><p>{catalogError}</p><button className="button secondary" onClick={()=>void load()}>Reintentar</button></div>}
+    {budgetError&&<div className="notice warning" role="alert"><strong>No se pudieron cargar los presupuestos</strong><p>{budgetError}</p><p>El catálogo de programas es independiente. No se presentan cifras presupuestarias sin una consulta correcta.</p><button className="button secondary" onClick={()=>void load()}>Reintentar</button></div>}
     {error ? <div className="notice warning"><strong>Error</strong><p>{error}</p></div> : null}
     {message ? <div className="notice success"><strong>Actualización</strong><p>{message}</p></div> : null}
 
+    {activeProgram&&parameters&&!catalogError&&<><div className="workspace-actions"><button className="button secondary" type="button" onClick={()=>openProgram("")}>Volver al catálogo</button><Link className="button secondary" href={`/presupuestos?program=${encodeURIComponent(activeProgram.id)}`}>Formulación individual</Link></div><p><strong>Centro de costo actual:</strong> {activeProgram.costCenter||"Pendiente"} · {activeProgram.code}</p>
+      {budgetLoading?<p role="status">Cargando presupuestos del programa…</p>:budgetError?<p>Ejercicio no disponible mientras falle la consulta de presupuestos.</p>:<ProgramExercise key={activeProgram.id} budgets={budgets} parameters={parameters} programId={activeProgram.id} programName={activeProgram.name} canImport={roles.includes("CREADOR")||roles.includes("GESTOR")||roles.includes("ADMIN")} onImport={()=>setShowImport(true)}/> }
+      {showImport&&!budgetLoading&&!budgetError&&<section className="panel"><div className="panel-title"><h2>Carga en {activeProgram.name}</h2><button className="button secondary" type="button" onClick={()=>setShowImport(false)}>Cerrar carga</button></div><ImportProgramContext.Provider value={{programId:activeProgram.id,costCenter:activeProgram.costCenter,onImported:()=>void load()}}><ImportExportPage/></ImportProgramContext.Provider></section>}
+    </>}
     {showEditor ? <section className="panel program-editor">
       <div className="panel-title"><div><h2>{form.id ? "Modificar programa" : "Agregar programa"}</h2><p>Complete la ficha y defina la fuente del arancel anual.</p></div><button className="button secondary" type="button" onClick={() => setShowEditor(false)}>Cerrar</button></div>
       <form onSubmit={save}>
@@ -324,6 +361,7 @@ export default function ProgramsPage() {
     <section className="panel">
       <div className="panel-title"><div><h2>Buscar y filtrar</h2><p>Defina los criterios y pulse “Aplicar filtros”.</p></div></div>
       <div className="filter-bar program-filter-bar">
+        <label>Centro de costo actual<select value={center} onChange={e=>{changeCatalogCenter(e.target.value);openProgram("");}}><option value="">Todos</option>{[...new Set(records.map(p=>p.costCenter??"__PENDING__"))].sort().map(c=><option key={c} value={c}>{c==="__PENDING__"?"Sin centro registrado":c}</option>)}</select></label>
         <label>Buscar programa<input type="search" placeholder="Código, nombre, director o facultad" value={draftFilters.search} onChange={(event) => setDraftFilters({ ...draftFilters, search: event.target.value })} /></label>
         <label>Tipo<select value={draftFilters.type} onChange={(event) => setDraftFilters({ ...draftFilters, type: event.target.value as Filters["type"] })}><option value="TODOS">Todos</option>{Object.entries(typeLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
         <label>Estado<select value={draftFilters.status} onChange={(event) => setDraftFilters({ ...draftFilters, status: event.target.value as Filters["status"] })}><option value="TODOS">Todos</option>{Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select></label>
@@ -332,9 +370,9 @@ export default function ProgramsPage() {
     </section>
 
     <section className="panel">
-      <div className="panel-title"><div><h2>Programas</h2><p>{loading ? "Cargando…" : `${filtered.length} de ${records.length} programas visibles.`}</p></div></div>
+      <div className="panel-title"><div><h2>Programas</h2><p>{loading ? "Cargando…" : catalogError?"Catálogo no disponible":`${filtered.length} de ${records.length} programas visibles.`}</p></div></div>
       <div className="table-wrap"><table className="data-table"><thead><tr><th>Código</th><th>Programa</th><th>Versión</th><th>Tipo</th><th>Facultad</th><th>Director</th><th>Duración</th><th className="numeric">Arancel 2027</th><th>Fuente</th><th>Malla</th><th>Estado</th><th>Acción</th></tr></thead><tbody>
-        {!loading && filtered.length ? filtered.map((program) => {
+        {!loading && !catalogError && filtered.length ? filtered.map((program) => {
           const tuition2027 = program.annualTuitions?.find((item) => item.year === 2027);
           const source = tuition2027
             ? tuitionSourceFromRecord(String(tuition2027.source), tuition2027.templateType)
@@ -345,9 +383,9 @@ export default function ProgramsPage() {
             <td>{program.versionLabel ?? "1"}</td>
             <td>{typeLabels[program.type]}</td><td>{program.faculty}</td><td>{program.director}</td><td>{program.officialDurationSemesters} semestres</td>
             <td className="numeric">{formatCLP(numberValue(tuition2027?.amount))}</td><td>{tuitionSourceLabel(source)}</td><td>{program.curriculumCourses?.length ?? 0} registros</td><td><StatusBadge status={statusLabels[program.status]} /></td>
-            <td><button className="text-button" type="button" disabled={!canModify(roles)} onClick={() => startEdit(program)}>Modificar programa</button><div className="program-context-links"><Link href={`/presupuestos?program=${encodeURIComponent(program.id)}`}>Presupuestos</Link><Link href={`/consolidado-programa?program=${encodeURIComponent(program.id)}`}>Consolidado</Link><Link href="/seguimiento">Pendientes e historial</Link>{program.type === "MAGISTER_PROFESIONAL" ? <Link href="/planes-anuales">Planes anuales</Link> : null}</div></td>
+            <td><button className="text-button" type="button" disabled={!canModify(roles)} onClick={() => startEdit(program)}>Modificar programa</button><div className="program-context-links"><button className="button primary" type="button" onClick={()=>openProgram(program.id)}>Abrir ficha y presupuestos</button><Link href={`/consolidado-programa?program=${encodeURIComponent(program.id)}`}>Piloto de prorrateo</Link><Link href="/seguimiento">Pendientes e historial</Link>{program.type === "MAGISTER_PROFESIONAL" ? <Link href="/planes-anuales">Planes anuales</Link> : null}</div></td>
           </tr>;
-        }) : <tr><td colSpan={12}>{loading ? "Cargando programas…" : "No hay programas que coincidan con los filtros."}</td></tr>}
+        }) : <tr><td colSpan={12}>{loading ? "Cargando programas…" : catalogError?"No se pudieron cargar los datos.":"No hay programas que coincidan con los filtros."}</td></tr>}
       </tbody></table></div>
     </section>
   </AppShell>;

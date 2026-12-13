@@ -1,0 +1,65 @@
+name: Seguridad de aplicación
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 9 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  security:
+    name: SAST, dependencias y secretos
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Controles propios
+        run: npm run security:sql && npm run security:baseline
+      - name: Resolver dependencias sin ejecutar scripts (lockfile aún no versionado)
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Dependencias de producción y desarrollo (alto/crítico)
+        run: npm audit --audit-level=high --json > /tmp/npm-audit.json
+      - name: Semgrep OWASP y seguridad
+        if: success() || failure()
+        run: |
+          python3 -m venv /tmp/semgrep-venv
+          /tmp/semgrep-venv/bin/pip install --disable-pip-version-check semgrep==1.189.0
+          /tmp/semgrep-venv/bin/semgrep scan --metrics off --disable-version-check --strict --error --config p/owasp-top-ten --config p/security-audit --config .semgrep/security.yml --json --output /tmp/semgrep.json .
+      - name: Secretos en historial Git
+        if: success() || failure()
+        run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.24.3 git /repo --redact=100 --no-banner --log-opts=--all
+      - name: Resumen sin valores sensibles
+        if: always()
+        run: node scripts/security-summary.mjs /tmp/npm-audit.json /tmp/semgrep.json | tee -a "$GITHUB_STEP_SUMMARY"
+  codeql:
+    name: CodeQL JavaScript y TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@4e94bd11f71e507f7f87df81788dff88d1dacbfb # v4.31.0
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          build-mode: none
+      - uses: github/codeql-action/analyze@4e94bd11f71e507f7f87df81788dff88d1dacbfb # v4.31.0
+        with:
+          category: /language:javascript-typescript
+          output: /tmp/codeql-results
+      - name: Bloquear hallazgos altos o críticos de CodeQL
+        run: node scripts/security-codeql-gate.mjs /tmp/codeql-results

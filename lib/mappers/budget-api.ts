@@ -46,6 +46,10 @@ export type ApiProgram = {
 
 export type ApiBudgetRecord = {
   id: string;
+  cohortId?: string | null;
+  cohortRevision?: number;
+  legacyCohortIdentity?: boolean;
+  historicalCostCenters?: string | null;
   program: ApiProgram;
   cohortName: string;
   startYear: number;
@@ -318,6 +322,13 @@ function annualOverride(item: Record<string, unknown>): BudgetAnnualOverride {
   };
 }
 
+export function parseHistoricalCostCenters(value:unknown):NonNullable<CohortBudget["historicalCostCenters"]>{
+  try {
+    const raw:unknown=typeof value==="string"?JSON.parse(value):value;
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return {};
+    return Object.fromEntries(Object.entries(raw).filter(([year,v])=>/^20\d{2}$/.test(year)&&v&&typeof v.code==="string"&&v.code.trim()&&typeof v.evidence==="string"&&v.evidence.trim()).map(([year,v])=>[year,{code:v.code.trim(),evidence:v.evidence.trim()}]));
+  }catch{return {};}
+}
 export function toBudget(record: ApiBudgetRecord): CohortBudget {
   const semesters = (record.semesterPeriods ?? []).map((period) => {
     const parameters = period.parameters ?? {};
@@ -353,6 +364,10 @@ export function toBudget(record: ApiBudgetRecord): CohortBudget {
   return {
     id: record.id,
     program: toProgram(record.program),
+    cohortId: record.cohortId ?? undefined,
+    cohortRevision: record.cohortRevision ?? 1,
+    legacyCohortIdentity: record.legacyCohortIdentity ?? !record.cohortId,
+    historicalCostCenters: parseHistoricalCostCenters(record.historicalCostCenters),
     cohortName: record.cohortName,
     startYear: record.startYear,
     startSemester: record.startSemester,

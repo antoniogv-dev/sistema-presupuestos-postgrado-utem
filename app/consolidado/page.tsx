@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
+import { ProgramExercise } from "@/features/programs/components/ProgramExercise";
 import { AppShell } from "@/components/AppShell";
 import { KpiCard } from "@/components/KpiCard";
 import { PageHeader } from "@/components/PageHeader";
@@ -21,6 +22,7 @@ export default function ConsolidatedPage() {
   const [groupId, setGroupId] = useState("institutional-approved");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState("");
 
   useEffect(() => {
     const program = new URLSearchParams(window.location.search).get("program");
@@ -34,7 +36,7 @@ export default function ConsolidatedPage() {
         setBudgets(budgetRecords.map(toBudget));
         setParameters(parameterValues);
       } catch (reason) {
-        setMessage(reason instanceof Error ? reason.message : "No fue posible cargar el consolidado institucional.");
+        setLoadError(reason instanceof Error ? reason.message : "No fue posible cargar el consolidado institucional.");
       } finally {
         setLoading(false);
       }
@@ -53,6 +55,8 @@ export default function ConsolidatedPage() {
   const cohortDetails = useMemo(() => selectedBudgets
     .slice().sort((a, b) => a.startYear - b.startYear || a.startSemester - b.startSemester || a.programVersionLabel.localeCompare(b.programVersionLabel, "es"))
     .map((budget) => ({ budget, flows: calculateBudget(budget, parameters).annualFlows })), [selectedBudgets, parameters]);
+
+  if(loading||loadError)return <AppShell><PageHeader eyebrow="Consolidación" title="Consolidado institucional" description="Consulta del ejercicio presupuestario."/><section className="panel" role={loadError?"alert":"status"}>{loadError?<><h2>No se pudieron cargar los datos</h2><p>{loadError}</p><p>Los totales y las exportaciones se mantienen indisponibles hasta recuperar la consulta.</p><button className="button secondary" onClick={()=>window.location.reload()}>Reintentar</button></>:<p>Cargando datos…</p>}</section></AppShell>;
 
   if (!group) {
     return <AppShell><PageHeader eyebrow="Consolidación" title={programMode ? "Presupuesto consolidado por programa" : "Consolidado institucional"} description="No existen presupuestos para consolidar." />{message ? <div className="notice warning"><p>{message}</p></div> : null}<section className="panel"><p>{loading ? "Cargando…" : "No existen presupuestos elegibles para esta vista."}</p></section></AppShell>;
@@ -75,6 +79,8 @@ export default function ConsolidatedPage() {
   return <AppShell>
     <PageHeader eyebrow={programMode ? "Presupuesto consolidado por programa" : "Consolidación"} title={group.label} description={group.scope === "APPROVED" ? "Consolidado formal: incluye exclusivamente presupuestos aprobados. Los borradores, observados, en revisión y reemplazados quedan fuera." : "Consolidado de gestión: incluye presupuestos en revisión, observados y aprobados. Los borradores y reemplazados quedan fuera."} actions={<button className="button secondary" type="button" disabled={!group.rows.length} onClick={exportConsolidated}>Exportar consolidado</button>} />
     {message ? <div className="notice info"><p>{message}</p></div> : null}
+    <ProgramExercise budgets={budgets} parameters={parameters} key={group.id} initialScope={group.scope==="APPROVED"?"APPROVED":"WORK"} programId={group.kind==="PROGRAM"?(selectedBudgets[0]?.program.id??group.id.replace(/^program-(approved-)?/,"")):undefined} />
+    <h2>Consolidación histórica del horizonte completo</h2><p>Vista anterior con normalización histórica de costos compartidos, conservada sin alterar sus reglas.</p>
     <section className="panel"><div className="panel-title"><div><h2>{programMode ? "Presupuesto consolidado por programa" : "Vista de consolidación"}</h2><p>{programMode ? "Seleccione un programa y su alcance para consultar el flujo financiero consolidado y el detalle de las cohortes incluidas." : "Seleccione el consolidado institucional aprobado, el consolidado activo o una agrupación específica. Ninguna vista activa incorpora borradores."}</p></div></div>{!programMode && <div className="consolidation-tabs" role="tablist" aria-label="Consolidados institucionales">{principal.map((item) => <button className="button secondary" role="tab" type="button" aria-selected={group.id === item.id} onClick={() => setGroupId(item.id)} key={item.id}>{item.label}</button>)}</div>}<div className="notice info consolidation-scope-note"><strong>Regla de estados</strong><p><b>Aprobados:</b> sólo estado Aprobado. <b>Activos:</b> En revisión + Observado + Aprobado. Borrador y Reemplazado nunca se suman.</p></div><label>Consolidado por programa (activos o aprobados)<select value={group.kind === "PROGRAM" ? group.id : ""} onChange={(event) => event.target.value && setGroupId(event.target.value)}><option value="" disabled={programMode}>Seleccione un programa</option>{programs.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}</select></label></section>
     <section className="kpi-grid"><KpiCard label="Presupuestos incluidos" value={String(group.budgetCount)} detail={group.label} /><KpiCard label="Ingresos consolidados" value={formatCLP(income)} detail="Total del horizonte visible" /><KpiCard label="Duplicidad evitada" value={formatCLP(avoided)} detail="Costos compartidos normalizados" tone="positive" /><KpiCard label="Resultado neto" value={formatCLP(income-normalizedExpenses)} detail="Flujo consolidado" tone={income-normalizedExpenses >= 0 ? "positive" : "negative"} /></section>
     {duplicateAlerts.length > 0 && <section className="panel duplicate-alerts" aria-labelledby="duplicate-alert-title"><div className="panel-title"><div><h2 id="duplicate-alert-title">Posibles duplicidades</h2><p>Coincidencias por programa, año, categoría y nombre del costo.</p></div></div>{duplicateAlerts.map((alert) => <article key={alert.key}><strong>{alert.name} · {alert.year}</strong><p>{alert.message} {alert.allMarkedShared ? "Está marcado como compartido y será normalizado cuando corresponda." : "Revise si debe marcarse como compartido."}</p></article>)}</section>}

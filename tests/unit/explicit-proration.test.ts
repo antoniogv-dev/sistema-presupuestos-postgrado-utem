@@ -27,7 +27,7 @@ describe("prorrateo explícito, datos ficticios",()=>{
     expect(()=>allocateSharedCosts(cohorts,sources,[{...expense,period:"2028"}])).toThrow();
   });
   it("no mezcla revisiones ni borradores con aprobados",()=>{
-    const records=[{id:"a",programId:"pilot",startYear:2027,startSemester:1,status:"Aprobado",version:1,updatedAt:"2026-01-01"},{id:"b",programId:"pilot",startYear:2027,startSemester:1,status:"Borrador",version:2,updatedAt:"2026-02-01"},{id:"c",programId:"pilot",startYear:2026,startSemester:1,status:"Reemplazado",version:3,updatedAt:"2026-03-01"}];
+    const records=[{id:"a",cohortId:"A",cohortRevision:1,programId:"pilot",startYear:2027,startSemester:1,status:"Aprobado",version:1,updatedAt:"2026-01-01"},{id:"b",cohortId:"A",cohortRevision:2,programId:"pilot",startYear:2027,startSemester:1,status:"Borrador",version:2,updatedAt:"2026-02-01"},{id:"c",programId:"pilot",startYear:2026,startSemester:1,status:"Reemplazado",version:3,updatedAt:"2026-03-01"}];
     expect(selectCohorts(records,"WORK").selected.map(x=>x.id)).toEqual(["b"]);
     expect(selectCohorts(records,"APPROVED").selected.map(x=>x.id)).toEqual(["a"]);
   });

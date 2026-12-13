@@ -4,6 +4,7 @@ import { apiError, hasAccess, requireApiIdentity } from "@/lib/auth/api-access";
 import { d1Id, d1Json, runD1Batch } from "@/lib/database/d1-atomic";
 import { getPrismaClient } from "@/lib/database/prisma";
 import { d1Database } from "@/lib/runtime-env";
+import { assertCohortSchema } from "@/lib/database/cohort-schema";
 import { assertBillingConfiguration } from "@/lib/validation/billing-config";
 import { assertCohortConsistency } from "@/lib/validation/cohort-consistency";
 
@@ -107,6 +108,7 @@ const sharedCourseSchema = z.object({
   note: z.string().optional(),
 });
 const updateSchema = z.object({
+  historicalCostCenters: z.record(z.string().regex(/^20\d{2}$/),z.object({code:z.string().trim().min(1).max(80),evidence:z.string().trim().min(1).max(500)})).optional(),
   programId: z.string().min(1).optional(),
   cohortName: z.string().trim().min(3).optional(),
   startYear: z.number().int().min(2000).max(2100).optional(),
@@ -193,6 +195,7 @@ const includeAll = {
 export async function GET(request: Request, context: { params: Promise<{ budgetId: string }> }) {
   try {
     await requireApiIdentity(request);
+    await assertCohortSchema();
     const { budgetId } = await context.params;
     const budget = await getPrismaClient().cohortBudget.findFirst({
       where: { id: budgetId, deletedAt: null },
@@ -211,6 +214,7 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (!hasAccess(identity, "GESTOR")) throw new Error("FORBIDDEN");
     const { budgetId } = await context.params;
     const input = updateSchema.parse(await request.json());
+    await assertCohortSchema();
     const prisma = getPrismaClient();
     const current = await prisma.cohortBudget.findFirst({
       where: { id: budgetId, deletedAt: null },
@@ -226,6 +230,10 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (current.workflowStage !== "GESTION" || current.status === "APROBADO") throw new Error("INVALID_STAGE");
 
     if (input.programId && input.programId !== current.programId) throw new Error("PROGRAM_IMMUTABLE");
+    if(current.cohortId&&((input.startYear!==undefined&&input.startYear!==current.startYear)||(input.startSemester!==undefined&&input.startSemester!==current.startSemester))){
+      const siblings=await prisma.cohortBudget.count({where:{cohortId:current.cohortId}});
+      if(siblings>1)return Response.json({error:"No cambie el inicio de una cohorte con varias revisiones. Cree una apertura independiente o solicite corrección de identidad."},{status:409});
+    }
     const effectiveProgram = current.program;
 
     const { programId: ignoredProgramId, semesters, discounts, externalIncome, items, annualOverrides, sharedCourses, changeNote, ...header } = input;
@@ -345,6 +353,7 @@ export async function PUT(request: Request, context: { params: Promise<{ budgetI
     if (header.appliedTemplateId !== undefined) assign("appliedTemplateId", header.appliedTemplateId);
     if (header.appliedTemplateVersion !== undefined) assign("appliedTemplateVersion", header.appliedTemplateVersion);
     if (header.notes !== undefined) assign("notes", header.notes);
+    if (header.historicalCostCenters !== undefined) assign("historicalCostCenters", d1Json(header.historicalCostCenters));
     if (current.status === BudgetStatus.OBSERVADO) assign("status", BudgetStatus.BORRADOR);
     assignments.push('"updatedAt" = CURRENT_TIMESTAMP');
 

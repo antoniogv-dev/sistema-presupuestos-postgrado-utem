@@ -1,7 +1,8 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { ZodError } from "zod";
 import { d1Id, runD1Batch } from "@/lib/database/d1-atomic";
-import { hashPassword, hashSessionToken } from "@/lib/auth/password";
+import { assertTrustedWriteRequest } from "@/lib/auth/request-security";
+import { hashPassword, hashSessionToken, matchesSecret } from "@/lib/auth/password";
 import { d1Database, runtimeValue } from "@/lib/runtime-env";
 
 export type AppRole = "ADMIN" | "CREADOR" | "LECTOR" | "GESTOR" | "VISTO_BUENO" | "APROBADOR";
@@ -193,6 +194,8 @@ export async function ensureBootstrapAdministrator(email: string): Promise<AuthU
   if (rolePairs.length < BOOTSTRAP_ROLES.length) throw new Error("DATABASE_NOT_INITIALIZED");
 
   const existing = await findAuthUserByEmail(normalizedEmail);
+  // Bootstrap must never reactivate or restore administrative roles for an existing disabled/demoted account.
+  if (existing && (!existing.active || !existing.roles.some(a => a.role.code === "ADMIN") || existing.passwordHash)) return existing;
   const userId = existing?.id ?? d1Id("user");
   const configuredPassword = runtimeValue("BOOTSTRAP_ADMIN_PASSWORD");
   if (!configuredPassword && !existing?.passwordHash) throw new Error("BOOTSTRAP_ADMIN_PASSWORD_MISSING");
@@ -244,10 +247,11 @@ export async function ensureBootstrapAdministrator(email: string): Promise<AuthU
  * La ruta crítica de autenticación usa directamente el binding D1 para no depender del estado del adapter Prisma.
  */
 export async function requireApiIdentity(request: Request): Promise<ApiIdentity> {
+  assertTrustedWriteRequest(request);
   const accessEmail = await verifiedAccessEmail(request);
   const configuredKey = runtimeValue("INTERNAL_API_KEY");
   const bearer = request.headers.get("authorization");
-  const serviceAuthorized = Boolean(configuredKey && bearer === `Bearer ${configuredKey}`);
+  const serviceAuthorized = Boolean(configuredKey && bearer && await matchesSecret(bearer, `Bearer ${configuredKey}`));
 
   let source: ApiIdentity["source"] = "INTERNAL_SESSION";
   let user = accessEmail ? await findAuthUserByEmail(accessEmail) : null;
@@ -255,12 +259,7 @@ export async function requireApiIdentity(request: Request): Promise<ApiIdentity>
   if (accessEmail) {
     source = "CLOUDFLARE_ACCESS";
     const bootstrapEmail = runtimeValue("BOOTSTRAP_ADMIN_EMAIL")?.trim().toLowerCase();
-    const needsBootstrapRefresh = bootstrapEmail === accessEmail && (
-      !user ||
-      user.name !== "Antonio Gutiérrez" ||
-      !user.active ||
-      !user.roles.some((assignment) => assignment.role.code === "ADMIN")
-    );
+    const needsBootstrapRefresh = bootstrapEmail === accessEmail && (!user || (user.active && !user.passwordHash && user.roles.some(a => a.role.code === "ADMIN")));
     if (needsBootstrapRefresh) user = await ensureBootstrapAdministrator(accessEmail);
   }
 
@@ -289,6 +288,7 @@ export function apiError(error: unknown): Response {
   if (message === "UNAUTHORIZED") return Response.json({ error: "No autorizado." }, { status: 401 });
   if (message === "ACCESS_NOT_CONFIGURED") return Response.json({ error: "Cloudflare Access no está configurado completamente." }, { status: 503 });
   if (message === "DATABASE_NOT_CONFIGURED") return Response.json({ error: "El binding D1 DB no está configurado." }, { status: 503 });
+  if (message === "COHORT_SCHEMA_PENDING") return Response.json({ error: "No se pudieron cargar los presupuestos: el esquema de D1 no es compatible con esta versión. Se requiere revisar el binding y la migración 0015. No se han modificado registros.", code: "COHORT_SCHEMA_PENDING" }, { status: 503 });
   if (message === "DATABASE_NOT_INITIALIZED") return Response.json({ error: "D1 existe, pero aún no se han ejecutado todas las migraciones." }, { status: 503 });
   if (message === "INVALID_ACCESS_TOKEN") return Response.json({ error: "La sesión de Cloudflare Access no es válida." }, { status: 401 });
   if (message === "INVALID_IDENTITY") return Response.json({ error: "El usuario no está habilitado o no posee un rol de acceso." }, { status: 403 });
@@ -311,7 +311,8 @@ export function apiError(error: unknown): Response {
   if (
     normalized.includes("no such table") ||
     normalized.includes("no such column") ||
-    normalized.includes("has no column named")
+    normalized.includes("has no column named") ||
+    (typeof error === "object" && error !== null && "code" in error && (error.code === "P2022" || error.code === "P2021"))
   ) {
     console.error(error);
     return Response.json(

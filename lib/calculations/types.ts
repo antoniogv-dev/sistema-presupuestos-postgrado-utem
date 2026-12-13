@@ -303,6 +303,10 @@ export interface SharedCourseEconomyRule {
 
 export interface CohortBudget {
   id: string;
+  cohortId?: string;
+  cohortRevision?: number;
+  legacyCohortIdentity?: boolean;
+  historicalCostCenters?: Record<string, { code: string; evidence: string }>;
   program: Program;
   cohortName: string;
   startYear: number;
