@@ -881,6 +881,7 @@ export function BudgetWorkspace() {
     </section>
       <section className="panel annual-parameter-panel billing-architecture-panel">
         <h2>Matrícula y arancel</h2>
+         <div className="panel-kicker">Estructura de cobro</div>
         <p>El precio académico y su reconocimiento presupuestario se administran por separado. El año calendario determina cuándo se reconoce el ingreso, no el precio total del programa.</p>
 
         <div className="form-grid cols-4">
