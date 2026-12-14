@@ -76,10 +76,10 @@ export default function ApprovedMemosPage() {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ documentReviewed, snapshot: candidate }),
       });
-      const data = await responseBody<{ created: boolean }>(response);
+      const data = await responseBody<{ created: boolean; supplemented?: boolean }>(response);
       setCandidate(null);
       setDocumentReviewed(false);
-      setMessage(data.created ? "Memorándum registrado. Las proyecciones no se modificaron." : "El registro ya existía con las mismas cifras.");
+      setMessage(data.created ? "Memorándum registrado. Las proyecciones no se modificaron." : data.supplemented ? "Desglose incorporado sin cambiar los totales del memorándum." : "El registro ya existía con las mismas cifras.");
       try { await refresh(); } catch { setError("Se confirmó el registro, pero no se pudo refrescar el listado."); }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "No fue posible completar el registro."); }
     finally { setSaving(false); }
@@ -93,7 +93,7 @@ export default function ApprovedMemosPage() {
     {message ? <p role="status">{message}</p> : null}
     {canRegister ? <section className="panel">
       <h2>Registrar un memo cotejado</h2>
-      <p>Use un archivo JSON de un solo memo. El registro no sustituye la revisión del PDF firmado ni determina su vigencia.</p>
+      <p>Use un archivo JSON de un solo memo. Un desglose nuevo puede completar un registro existente, pero no modificar sus cifras ni sustituir el PDF firmado.</p>
       <label>Archivo del registro <input type="file" accept=".json,application/json" onChange={prepare} disabled={saving}/></label>
       {candidate ? <div>
         <h3>{candidate.programCode} · {candidate.programName} · {candidate.startYear}-{candidate.startSemester}S · Versión {candidate.academicVersion}</h3>

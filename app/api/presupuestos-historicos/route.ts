@@ -1,5 +1,5 @@
 import { apiError, hasAnyAccess, requireApiIdentity } from "@/lib/auth/api-access";
-import { MAX_MEMO_JSON_BYTES, normalizeProgramName, parseMemoSnapshot } from "@/lib/finance/approved-memo-ledger";
+import { canAddMemoDetail, MAX_MEMO_JSON_BYTES, normalizeProgramName, parseMemoSnapshot } from "@/lib/finance/approved-memo-ledger";
 import { d1Database } from "@/lib/runtime-env";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -91,6 +91,13 @@ export async function POST(request: Request) {
         SELECT "payload" FROM "ApprovedMemoSnapshot" WHERE "programId"=? AND "startYear"=? AND "startSemester"=? AND "academicVersion"=?
       `).bind(...key).first<{ payload: string }>();
       if (prior?.payload === payload) return Response.json({ created: false, duplicate: true }, { headers });
+      if (prior && canAddMemoDetail(parseMemoSnapshot(JSON.parse(prior.payload)), snapshot)) {
+        const updated = await db.prepare(`
+          UPDATE "ApprovedMemoSnapshot" SET "payload"=?
+          WHERE "programId"=? AND "startYear"=? AND "startSemester"=? AND "academicVersion"=? AND "payload"=?
+        `).bind(payload,...key,prior.payload).run();
+        if (updated.meta.changes === 1) return Response.json({ created: false, supplemented: true }, { headers });
+      }
       return Response.json({ error: "Ya hay un registro para esta cohorte y versión. No se sobrescribió; coteje el memo que debe regir." }, { status: 409, headers });
     } catch { return unavailable(); }
   } catch (error) { return apiError(error); }

@@ -1,5 +1,16 @@
 export const MAX_MEMO_JSON_BYTES = 24_000;
 export type CarryBasis = "INCLUIDO" | "EXCLUIDO" | "NO_INFORMADO";
+export const STAFF = [
+  ["direction", "Dirección del programa"],
+  ["assistance", "Asistencia de Dirección"],
+  ["tutoring", "Tutoría académica / Canvas"],
+] as const;
+export type StaffKey = (typeof STAFF)[number][0];
+export type MemoDetail = {
+  central: number;
+  faculty: number;
+  staff: Record<StaffKey, { amount: number | null; shared: boolean; note: string }>;
+};
 export type MemoFlow = {
   period: string;
   incomeAsPrinted: number;
@@ -9,6 +20,7 @@ export type MemoFlow = {
   carryBasis: CarryBasis;
   centralOverheadOutsideExpenses: number;
   facultyOverheadOutsideExpenses: number;
+  detail?: MemoDetail;
 };
 export type MemoSnapshot = {
   programCode: string;
@@ -88,7 +100,28 @@ export function parseMemoSnapshot(value: unknown): MemoSnapshot {
     if (Math.abs(incomeAsPrinted-expensesAsPrinted-centralOverheadOutsideExpenses-facultyOverheadOutsideExpenses-netAsPrinted) > 1) {
       throw new Error("Las cifras impresas de " + period + " no concilian. No se guardó el registro.");
     }
-    return { period, incomeAsPrinted, expensesAsPrinted, netAsPrinted, openingBalance, carryBasis, centralOverheadOutsideExpenses, facultyOverheadOutsideExpenses };
+    let detail: MemoDetail | undefined;
+    if (f.detail !== undefined) {
+      const d = asRecord(f.detail, "Desglose");
+      const central = money(d.central, "Overhead central del memo", 0);
+      const faculty = money(d.faculty, "Overhead facultad del memo", 0);
+      if (central < centralOverheadOutsideExpenses || faculty < facultyOverheadOutsideExpenses)
+        throw new Error("El desglose no puede omitir el overhead declarado por separado.");
+      const rawStaff = asRecord(d.staff, "Partidas de personal");
+      const staff = {} as MemoDetail["staff"];
+      for (const [key, name] of STAFF) {
+        const raw = asRecord(rawStaff[key], name);
+        const amount = raw.amount === null ? null : money(raw.amount, name, 0);
+        const shared = raw.shared;
+        if (typeof shared !== "boolean" || (shared && amount === null)) throw new Error("Prorrateo sin monto cotejado: " + name + ".");
+        staff[key] = { amount, shared, note: label(raw.note, "Evidencia de " + name, 350) };
+      }
+      if (central + faculty + STAFF.reduce((sum, [key]) => sum + (staff[key].amount ?? 0), 0) >
+          expensesAsPrinted + centralOverheadOutsideExpenses + facultyOverheadOutsideExpenses)
+        throw new Error("El desglose supera los egresos del memo.");
+      detail = { central, faculty, staff };
+    }
+    return { period, incomeAsPrinted, expensesAsPrinted, netAsPrinted, openingBalance, carryBasis, centralOverheadOutsideExpenses, facultyOverheadOutsideExpenses, ...(detail ? { detail } : {}) };
   }).sort((a,b)=>a.period.localeCompare(b.period));
   return { programCode, programName, startYear, startSemester, academicVersion, memoReference, memoDate, sourceFile, sourceHash, initialStudents, notes, flows };
 }
@@ -98,4 +131,17 @@ export function operatingAmounts(flow: MemoFlow): { income: number; expenses: nu
   if (flow.openingBalance === null) return null;
   const prior = flow.carryBasis === "INCLUIDO" ? flow.openingBalance : 0;
   return { income: flow.incomeAsPrinted - prior, expenses: flow.expensesAsPrinted + flow.centralOverheadOutsideExpenses + flow.facultyOverheadOutsideExpenses, net: flow.netAsPrinted - prior };
+}
+
+/** A supplement may append missing evidence but may never change any recorded amount or detail. */
+export function canAddMemoDetail(prior: MemoSnapshot, proposed: MemoSnapshot) {
+  const strip = (snapshot: MemoSnapshot) => ({ ...snapshot, flows: snapshot.flows.map(flow => {
+    const { detail, ...original } = flow;
+    void detail;
+    return original;
+  }) });
+  return JSON.stringify(strip(prior)) === JSON.stringify(strip(proposed)) &&
+    prior.flows.every((flow, index) => !flow.detail ||
+      JSON.stringify(flow.detail) === JSON.stringify(proposed.flows[index]?.detail)) &&
+    proposed.flows.some((flow, index) => flow.detail && !prior.flows[index]?.detail);
 }

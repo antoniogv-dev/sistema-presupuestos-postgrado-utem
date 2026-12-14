@@ -3,13 +3,19 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatCLP } from "@/lib/calculations/currency";
-import { operatingAmounts, type StoredMemo } from "@/lib/finance/approved-memo-ledger";
+import { STAFF, type StoredMemo } from "@/lib/finance/approved-memo-ledger";
+import { documentedProgramRows, documentedYear } from "@/lib/finance/documented-program-balance";
 
 type Result = { programCode: string; entries: StoredMemo[]; error?: string };
-const money = (value: number | null | undefined) => value == null ? "No informado" : formatCLP(value);
+const money = (value: number | null | undefined) => value == null ? "Sin desglose" : formatCLP(value);
+const cohort = ({snapshot}: ReturnType<typeof documentedProgramRows>[number]) =>
+  `${snapshot.startYear}-${snapshot.startSemester}S · Versión ${snapshot.academicVersion}`;
+const rowKey = ({snapshot,flow}: ReturnType<typeof documentedProgramRows>[number]) =>
+  JSON.stringify([snapshot.startYear,snapshot.startSemester,snapshot.academicVersion,flow.period]);
 
 export function ProgramMemoReference({ programCode }: { programCode: string }) {
   const [result, setResult] = useState<Result>();
+  const [year, setYear] = useState<number>();
   useEffect(() => {
     if (!programCode) return;
     const controller = new AbortController();
@@ -21,7 +27,7 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
         const { entries } = await response.json() as { entries: StoredMemo[] };
         if (!controller.signal.aborted) setResult({ programCode, entries });
       } catch {
-        if (!controller.signal.aborted) setResult({ programCode, entries: [], error: "No fue posible consultar los memorándums. La simulación mantiene sus datos propios." });
+        if (!controller.signal.aborted) setResult({ programCode, entries: [], error: "No fue posible cargar el consolidado respaldado por VRAF. La simulación mantiene sus datos propios." });
       }
     })();
     return () => controller.abort();
@@ -29,25 +35,48 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
 
   if (!programCode) return null;
   const shown = result?.programCode === programCode ? result : null;
-  const rows = (shown?.entries ?? []).flatMap(({ snapshot }) =>
-    snapshot.flows.map(flow => ({ snapshot, flow, operating: operatingAmounts(flow) })))
-    .sort((a, b) => a.flow.period.localeCompare(b.flow.period) ||
-      a.snapshot.startYear - b.snapshot.startYear || a.snapshot.startSemester - b.snapshot.startSemester ||
-      a.snapshot.academicVersion.localeCompare(b.snapshot.academicVersion, "es", { numeric: true }));
+  const rows = documentedProgramRows(shown?.entries ?? []);
+  const years = [...new Set(rows.map(row => row.year))];
+  const current = new Date().getFullYear();
+  const selected = year && years.includes(year) ? year : years.find(y=>y>=current+1) ?? years.at(-1);
+  const totals = selected ? documentedYear(rows,selected) : null;
   return <section className="panel" aria-labelledby="memo-reference-title">
-    <h2 id="memo-reference-title">Presupuestos respaldados por VRAF</h2>
-    <p>Consulta por ejercicio y cohorte de ingreso. Estas cifras son las de los memorándums y no se suman ni se vuelven a prorratear en la simulación de abajo. El saldo anterior se muestra por separado del flujo operativo.</p>
-    {!shown ? <p role="status">Cargando memorándums…</p> : shown.error ? <p role="alert">{shown.error}</p> : rows.length === 0 ?
+    <h2 id="memo-reference-title">Consolidado anual respaldado por VRAF</h2>
+    <p>Suma de los presupuestos documentados para el ejercicio. No incluye borradores, no equivale a ejecución real y no vuelve a distribuir los gastos que ya figuran en cada memo.</p>
+    {!shown ? <p role="status">Cargando memorándums…</p> : shown.error ? <p role="alert">{shown.error}</p> : !totals ?
       <p>No hay memorándums registrados para este programa.</p> :
-      <div className="table-wrap"><table className="data-table">
-        <thead><tr><th scope="col">Ejercicio</th><th scope="col">Cohorte de ingreso</th><th scope="col">Respaldo</th><th scope="col">Ingresos según memo</th><th scope="col">Egresos totales</th><th scope="col">Saldo anterior</th><th scope="col">Flujo según memo</th><th scope="col">Flujo sin saldo anterior</th></tr></thead>
-        <tbody>{rows.map(({ snapshot, flow, operating }) => <tr key={JSON.stringify([snapshot.startYear, snapshot.startSemester, snapshot.academicVersion, flow.period])}>
-          <th scope="row">{flow.period}</th><td>{snapshot.startYear}-{snapshot.startSemester}S · Versión {snapshot.academicVersion}</td>
-          <td>Memo {snapshot.memoReference}</td><td>{money(flow.incomeAsPrinted)}</td>
-          <td>{money(flow.expensesAsPrinted + flow.centralOverheadOutsideExpenses + flow.facultyOverheadOutsideExpenses)}</td>
-          <td>{money(flow.openingBalance)}</td><td>{money(flow.netAsPrinted)}</td><td>{money(operating?.net)}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      <>
+        <label>Ejercicio de los memorándums <select value={selected} onChange={e=>setYear(Number(e.target.value))}>
+          {years.map(y=><option key={y} value={y}>{y}</option>)}
+        </select></label>
+        <p><strong>Resultado del ejercicio sin arrastre: {money(totals.net)}</strong>
+          {totals.net !== null ? (totals.net < 0 ? " · Déficit" : totals.net > 0 ? " · Superávit" : " · Equilibrio") : " · No evaluable sin conocer el arrastre"}.
+          Flujo final con el saldo anterior aplicado por los memos: <strong>{money(totals.cash)}</strong>.</p>
+        <h3>Cohortes incluidas en el ejercicio</h3>
+        <div className="table-wrap"><table className="data-table">
+          <thead><tr><th scope="col">Cohorte y respaldo</th><th scope="col">Ingresos del ejercicio</th><th scope="col">Costos sin overhead</th><th scope="col">Overhead</th><th scope="col">Egresos totales</th><th scope="col">Resultado sin arrastre</th><th scope="col">Saldo anterior incluido</th><th scope="col">Flujo final según memo</th></tr></thead>
+          <tbody>{totals.cohortRows.map(row => <tr key={rowKey(row)}>
+            <th scope="row">{cohort(row)} · Memo {row.snapshot.memoReference}</th>
+            {[row.operating?.income,row.costs,row.overhead,row.expenses,row.operating?.net,row.includedCarry,row.flow.netAsPrinted].map((v,i)=><td key={i} className="numeric">{money(v)}</td>)}
+          </tr>)}</tbody>
+          <tfoot><tr><th scope="row">Total {selected}</th>
+            {[totals.income,totals.costs,totals.overhead,totals.expenses,totals.net,totals.includedCarry,totals.cash].map((v,i)=><td key={i} className="numeric"><strong>{money(v)}</strong></td>)}
+          </tr></tfoot>
+        </table></div>
+        {!!totals.rounding && <p>El resultado conserva la suma de los flujos impresos por VRAF. Diferencia frente a restar los totales: {money(totals.rounding)}.</p>}
+        <h3>Partidas de personal y prorrateo documentado</h3>
+        <p>Los montos de esta tabla ya están en los egresos. Se indica qué reparto se comprobó y dónde no se puede conciliar el mismo concepto entre cohortes.</p>
+        {totals.cohortRows.some(row=>row.flow.detail) ? <div className="table-wrap"><table className="data-table">
+          <thead><tr><th scope="col">Partida</th>{totals.cohortRows.map(row=><th scope="col" key={rowKey(row)}>{cohort(row)}</th>)}<th scope="col">Lectura del reparto</th></tr></thead>
+          <tbody>{STAFF.map(([key,label])=>{
+            const parts = totals.cohortRows.map(row=>row.flow.detail?.staff[key]);
+            const shared = parts.filter(part=>part?.shared).length;
+            return <tr key={key}><th scope="row">{label}</th>{totals.cohortRows.map((row,i)=><td key={rowKey(row)}>
+              <strong>{money(parts[i]?.amount)}</strong>{parts[i] ? <div>{parts[i]!.note}</div> : null}
+            </td>)}<td>{shared === parts.length && shared > 1 ? "Prorrateo documentado entre las cohortes mostradas" : shared > 0 ?
+              "Prorrateo documentado en parte; no homologar los montos" : "No se acredita reparto entre estas cohortes"}</td></tr>;
+          })}</tbody></table></div> : <p>Los registros conservan sus totales, pero aún no tienen un desglose cotejado de estas partidas.</p>}
+      </>}
     {shown?.entries.filter(({ snapshot }) => snapshot.notes).map(({ snapshot }) =>
       <p key={JSON.stringify([snapshot.startYear, snapshot.startSemester, snapshot.academicVersion])}><strong>Memo {snapshot.memoReference}:</strong> {snapshot.notes}</p>)}
     <Link href="/presupuestos-historicos">Consultar registro histórico VRAF</Link>
