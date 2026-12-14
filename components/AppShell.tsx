@@ -17,6 +17,7 @@ const items = [
   ["/consolidado-programa", "Presupuesto consolidado por programa", "chart"],
   ["/parametros", "Parámetros generales", "sliders"],
   ["/versiones", "Versiones y aprobaciones", "check"],
+  ["/presupuestos-historicos", "Registro histórico VRAF", "budget"],
   ["/importar-exportar", "Importar y exportar", "transfer"],
   ["/administracion", "Administración", "settings"],
 ] as const;
