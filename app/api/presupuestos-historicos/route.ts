@@ -11,12 +11,18 @@ export async function GET(request: Request) {
     if (identity.source === "INTERNAL_SERVICE" || !hasAnyAccess(identity, ["APROBADOR", "GESTOR", "LECTOR", "CREADOR", "VISTO_BUENO"]))
       return Response.json({ error: "Sin acceso al registro histórico." }, { status: 403, headers });
     try {
+      const rawCode = new URL(request.url).searchParams.get("program");
+      const programCode = rawCode?.trim().toUpperCase() ?? null;
+      if (programCode !== null && !/^[A-Z0-9-]{1,30}$/.test(programCode)) {
+        return Response.json({ error: "Código de programa inválido." }, { status: 400, headers });
+      }
       const rows = await d1Database().prepare(`
         SELECT m."payload", p."name" AS "programName", p."costCenter" AS "costCenter"
         FROM "ApprovedMemoSnapshot" m JOIN "Program" p ON p."id" = m."programId"
+        WHERE (?1 IS NULL OR p."code" = ?1)
         ORDER BY m."startYear" DESC, m."startSemester" DESC, p."code", m."academicVersion"
         LIMIT 501
-      `).all<{ payload: string; programName: string; costCenter: string | null }>();
+      `).bind(programCode).all<{ payload: string; programName: string; costCenter: string | null }>();
       const result = rows.results ?? [];
       if (result.length > 500) return Response.json({ error: "Se superó el límite de consulta; el historial no se mostrará incompleto." }, { status: 409, headers });
       return Response.json({ canRegister: hasAnyAccess(identity, ["APROBADOR"]), entries: result.map(row => ({

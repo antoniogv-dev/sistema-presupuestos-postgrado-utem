@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
+import { ProgramMemoReference } from "@/components/ProgramMemoReference";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatCLP } from "@/lib/calculations/currency";
 import { programProrationInputs } from "@/lib/calculations/program-proration";
@@ -121,6 +122,7 @@ export default function ProgramProrationPage(){
       <p><Link href={`/consolidado?program=${encodeURIComponent(programId)}`}>Consultar consolidado vigente (regla histórica)</Link></p>
     </section>
     {message&&<div className="notice info" role="status"><p>{message}</p></div>}
+    <ProgramMemoReference programCode={programs.find(p=>p.id===programId)?.code??""}/>
     {input&&<>
       <section className="panel"><h2>Cohortes incluidas</h2><p>Una revisión vigente por programa, año y semestre de inicio. En trabajo pueden incluirse borradores; en sólo aprobados no.</p>
         {input.budgets.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Cohorte</th><th>Inicio</th><th>Versión académica</th><th>Revisión</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{input.budgets.map(b=><tr key={b.id}><td>{b.cohortName}</td><td>{b.startYear}-{b.startSemester}S</td><td>{b.programVersionLabel}</td><td>R{b.version}</td><td><StatusBadge status={b.status}/></td><td><button className="text-button" type="button" disabled={!calculation.result} onClick={()=>exportXlsx(b.id)}>Excel prorrateado</button></td></tr>)}</tbody></table></div>:<p>No hay presupuestos elegibles.</p>}
