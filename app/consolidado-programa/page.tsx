@@ -11,7 +11,7 @@ import { programProrationInputs } from "@/lib/calculations/program-proration";
 import { allocateSharedCosts, equalShares, type ProrationScope, type SharedExpense } from "@/lib/calculations/explicit-proration";
 import { createProrationWorkbook } from "@/lib/export/proration-xlsx";
 import type { CohortBudget, InstitutionalParameters } from "@/lib/calculations/types";
-import { responseBody, toBudget, type ApiBudgetRecord } from "@/lib/mappers/budget-api";
+import { responseBody, toBudget, type ApiBudgetRecord, type ApiProgram } from "@/lib/mappers/budget-api";
 
 const empty:SharedExpense={id:"",label:"",period:"",amount:0,participantIds:[],sourceIds:[]};
 const selected=(values:string[],id:string,checked:boolean)=>checked?[...new Set([...values,id])]:values.filter(v=>v!==id);
@@ -38,6 +38,7 @@ function readPlan(value:unknown):{programId:string;scope:ProrationScope;signatur
 
 export default function ProgramProrationPage(){
   const [budgets,setBudgets]=useState<CohortBudget[]>([]);
+  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name">[]>([]);
   const [parameters,setParameters]=useState<InstitutionalParameters|null>(null);
   const [programId,setProgramId]=useState("");
   const [scope,setScope]=useState<ProrationScope>("WORK");
@@ -49,22 +50,28 @@ export default function ProgramProrationPage(){
     let cancelled=false;
     void (async()=>{
       try{
-        const [records,p]=await Promise.all([
-          responseBody<ApiBudgetRecord[]>(await fetch("/api/budgets",{cache:"no-store"})),
-          responseBody<InstitutionalParameters>(await fetch("/api/parameters",{cache:"no-store"}))
+        const [records,p,programRecords]=await Promise.allSettled([
+          fetch("/api/budgets",{cache:"no-store"}).then(responseBody<ApiBudgetRecord[]>).then(records=>records.map(toBudget)),
+          fetch("/api/parameters",{cache:"no-store"}).then(responseBody<InstitutionalParameters>),
+          fetch("/api/programs?includeInactive=1",{cache:"no-store"}).then(responseBody<ApiProgram[]>)
         ]);
         if(cancelled)return;
-        const items=records.map(toBudget);
+        const items=records.status==="fulfilled"?records.value:[];
+        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name})=>({id,code,name})):[];
         const requested=new URLSearchParams(window.location.search).get("program");
-        setBudgets(items);setParameters(p);
-        // Do not choose a pilot program automatically. A link from a program is an explicit selection.
-        if(requested&&items.some(b=>b.program.id===requested))setProgramId(requested);
+        setCatalog(catalogItems);
+        setBudgets(items);
+        if(p.status==="fulfilled"&&records.status==="fulfilled")setParameters(p.value);
+        if(records.status==="rejected"||p.status==="rejected")setMessage("No fue posible cargar los datos de la simulación.");
+        if(programRecords.status==="rejected"&&!items.length) setMessage("No fue posible cargar el catálogo de programas.");
+        // El catálogo es independiente de los presupuestos editables; también incluye programas con sólo memos.
+        if(requested&&(catalogItems.some(program=>program.id===requested)||items.some(b=>b.program.id===requested)))setProgramId(requested);
       }catch(error){if(!cancelled)setMessage(error instanceof Error?error.message:"No fue posible leer los presupuestos.");}
       finally{if(!cancelled)setLoading(false);}
     })();
     return ()=>{cancelled=true;};
   },[]);
-  const programs=useMemo(()=>[...new Map(budgets.filter(b=>!b.deletedAt&&b.status!=="Reemplazado").map(b=>[b.program.id,b.program])).values()].sort((a,b)=>a.code.localeCompare(b.code,"es")),[budgets]);
+  const programs=useMemo(()=>[...new Map([...budgets.filter(b=>!b.deletedAt&&b.status!=="Reemplazado").map(b=>[b.program.id,b.program] as const),...catalog.map(p=>[p.id,p] as const)]).values()].sort((a,b)=>a.code.localeCompare(b.code,"es")),[budgets,catalog]);
   const input=useMemo(()=>parameters&&programId?programProrationInputs(budgets,parameters,programId,scope):null,[budgets,parameters,programId,scope]);
   const key=JSON.stringify([programId,scope]);
   const expenses=plans[key]??[];
