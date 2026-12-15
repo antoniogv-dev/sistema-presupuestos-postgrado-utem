@@ -40,6 +40,8 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
   const current = new Date().getFullYear();
   const selected = year && years.includes(year) ? year : years.find(y=>y>=current+1) ?? years.at(-1);
   const totals = selected ? documentedYear(rows,selected) : null;
+  const useMemoIncome = totals !== null && totals.income === null;
+  const printedIncome = totals?.cohortRows.reduce((sum, row) => sum + row.flow.incomeAsPrinted, 0);
   return <section className="panel" aria-labelledby="memo-reference-title">
     <h2 id="memo-reference-title">Consolidado anual respaldado por VRAF</h2>
     <p>Suma de los presupuestos documentados para el ejercicio. No incluye borradores, no equivale a ejecución real y no vuelve a distribuir los gastos que ya figuran en cada memo.</p>
@@ -51,18 +53,19 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
         </select></label>
         <p><strong>Resultado del ejercicio sin arrastre: {money(totals.net)}</strong>
           {totals.net !== null ? (totals.net < 0 ? " · Déficit" : totals.net > 0 ? " · Superávit" : " · Equilibrio") : " · No evaluable sin conocer el arrastre"}.
-          Flujo final con el saldo anterior aplicado por los memos: <strong>{money(totals.cash)}</strong>.</p>
+          Flujo final según los memos: <strong>{money(totals.cash)}</strong>.</p>
         <h3>Cohortes incluidas en el ejercicio</h3>
         <div className="table-wrap"><table className="data-table">
-          <thead><tr><th scope="col">Cohorte y respaldo</th><th scope="col">Ingresos del ejercicio</th><th scope="col">Costos sin overhead</th><th scope="col">Overhead</th><th scope="col">Egresos totales</th><th scope="col">Resultado sin arrastre</th><th scope="col">Saldo anterior incluido</th><th scope="col">Flujo final según memo</th></tr></thead>
+          <thead><tr><th scope="col">Cohorte y respaldo</th><th scope="col">{useMemoIncome ? "Ingresos según memo" : "Ingresos del ejercicio"}</th><th scope="col">Costos sin overhead</th><th scope="col">Overhead</th><th scope="col">Egresos totales</th><th scope="col">Resultado sin arrastre</th><th scope="col">Saldo anterior incluido</th><th scope="col">Flujo final según memo</th></tr></thead>
           <tbody>{totals.cohortRows.map(row => <tr key={rowKey(row)}>
             <th scope="row">{cohort(row)} · Memo {row.snapshot.memoReference}</th>
-            {[row.operating?.income,row.costs,row.overhead,row.expenses,row.operating?.net,row.includedCarry,row.flow.netAsPrinted].map((v,i)=><td key={i} className="numeric">{money(v)}</td>)}
+            {[useMemoIncome ? row.flow.incomeAsPrinted : row.operating?.income,row.costs,row.overhead,row.expenses,row.operating?.net,row.includedCarry,row.flow.netAsPrinted].map((v,i)=><td key={i} className="numeric">{money(v)}</td>)}
           </tr>)}</tbody>
           <tfoot><tr><th scope="row">Total {selected}</th>
-            {[totals.income,totals.costs,totals.overhead,totals.expenses,totals.net,totals.includedCarry,totals.cash].map((v,i)=><td key={i} className="numeric"><strong>{money(v)}</strong></td>)}
+            {[useMemoIncome ? printedIncome : totals.income,totals.costs,totals.overhead,totals.expenses,totals.net,totals.includedCarry,totals.cash].map((v,i)=><td key={i} className="numeric"><strong>{money(v)}</strong></td>)}
           </tr></tfoot>
         </table></div>
+        {useMemoIncome && <p>Se muestran los ingresos impresos en los memorándums. No se calcula el resultado sin arrastre si ese dato no está documentado.</p>}
         {!!totals.rounding && <p>El resultado conserva la suma de los flujos impresos por VRAF. Diferencia frente a restar los totales: {money(totals.rounding)}.</p>}
         <h3>Partidas de personal y prorrateo documentado</h3>
         <p>Los montos de esta tabla ya están en los egresos. Se indica qué reparto se comprobó y dónde no se puede conciliar el mismo concepto entre cohortes.</p>
