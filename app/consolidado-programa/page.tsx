@@ -38,10 +38,11 @@ function readPlan(value:unknown):{programId:string;scope:ProrationScope;signatur
 
 export default function ProgramProrationPage(){
   const [budgets,setBudgets]=useState<CohortBudget[]>([]);
-  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name">[]>([]);
+  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name"|"type">[]>([]);
   const [parameters,setParameters]=useState<InstitutionalParameters|null>(null);
   const [programId,setProgramId]=useState("");
-  const [scope,setScope]=useState<ProrationScope>("WORK");
+  const [scope,setScope]=useState<ProrationScope>("APPROVED");
+  const [showSimulation,setShowSimulation]=useState(false);
   const [plans,setPlans]=useState<Record<string,SharedExpense[]>>({});
   const [draft,setDraft]=useState<SharedExpense>(empty);
   const [loading,setLoading]=useState(true);
@@ -57,7 +58,7 @@ export default function ProgramProrationPage(){
         ]);
         if(cancelled)return;
         const items=records.status==="fulfilled"?records.value:[];
-        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name})=>({id,code,name})):[];
+        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name,type})=>({id,code,name,type})):[];
         const requested=new URLSearchParams(window.location.search).get("program");
         setCatalog(catalogItems);
         setBudgets(items);
@@ -72,7 +73,9 @@ export default function ProgramProrationPage(){
     return ()=>{cancelled=true;};
   },[]);
   const programs=useMemo(()=>[...new Map([...budgets.filter(b=>!b.deletedAt&&b.status!=="Reemplazado").map(b=>[b.program.id,b.program] as const),...catalog.map(p=>[p.id,p] as const)]).values()].sort((a,b)=>a.code.localeCompare(b.code,"es")),[budgets,catalog]);
-  const input=useMemo(()=>parameters&&programId?programProrationInputs(budgets,parameters,programId,scope):null,[budgets,parameters,programId,scope]);
+  const input=useMemo(()=>showSimulation&&parameters&&programId?programProrationInputs(budgets,parameters,programId,scope):null,[showSimulation,budgets,parameters,programId,scope]);
+  const program=programs.find(p=>p.id===programId);
+  const hasApprovedProjection=budgets.some(b=>b.program.id===programId&&!b.deletedAt&&b.status==="Aprobado");
   const key=JSON.stringify([programId,scope]);
   const expenses=plans[key]??[];
   const calculation=useMemo(()=>{
@@ -122,16 +125,21 @@ export default function ProgramProrationPage(){
     }catch(error){setMessage(error instanceof Error?error.message:"No se pudo leer el plan.");}
   }
   return <AppShell>
-    <PageHeader eyebrow="Programas" title="Consolidación y prorrateo por cohorte" description="Vista complementaria de trabajo. Los presupuestos originales no se modifican." actions={<Link className="button secondary" href="/programas">Volver a programas</Link>}/>
-    <section className="panel"><div className="notice info"><strong>Vista piloto</strong><p>Registre aquí cada gasto compartido una sola vez por período, vinculando las partidas originales y las cohortes beneficiarias. Esta simulación no cambia el consolidado oficial vigente ni los estados de aprobación. Descargue el plan JSON para conservarlo y reutilizarlo; no se escribe en D1.</p></div>
-      <div className="form-grid cols-2"><label>Programa<select value={programId} onChange={e=>changeContext(e.target.value,scope)}><option value="">{loading?"Cargando…":"Seleccione el programa"}</option>{programs.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
-      <label>Alcance<select value={scope} onChange={e=>changeContext(programId,e.target.value as ProrationScope)}><option value="WORK">Trabajo · incluye borradores</option><option value="APPROVED">Simulación · sólo presupuestos aprobados</option></select></label></div>
-      <p><Link href={`/consolidado?program=${encodeURIComponent(programId)}`}>Consultar consolidado vigente (regla histórica)</Link></p>
+    <PageHeader eyebrow="Programas" title="Consolidado por programa" description="Consulte el flujo anual de las cohortes con respaldo VRAF, sin mezclarlo con borradores ni simulaciones." actions={<Link className="button secondary" href="/programas">Volver a programas</Link>}/>
+    <section className="panel">
+      <label>Programa<select aria-label="Programa" value={programId} onChange={e=>changeContext(e.target.value,scope)}><option value="">{loading?"Cargando…":"Seleccione el programa"}</option>{programs.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
+      {message&&!program&&<p role="status">{message}</p>}
     </section>
-    {message&&<div className="notice info" role="status"><p>{message}</p></div>}
-    <ProgramMemoReference programCode={programs.find(p=>p.id===programId)?.code??""}/>
+    {program&&<ProgramMemoReference programCode={program.code} programType={program.type} approvedProjectionUrl={hasApprovedProjection?`/consolidado?program=${encodeURIComponent(programId)}`:undefined}/>}
+    {program&&<section className="panel">
+      <h2>Simulación de gastos compartidos</h2>
+      <p>La simulación no cambia los montos ni los estados aprobados. Los borradores sólo aparecen si se selecciona el alcance de trabajo.</p>
+      <button type="button" className="button secondary" aria-expanded={showSimulation} onClick={()=>setShowSimulation(value=>!value)}>{showSimulation?"Ocultar simulación":"Abrir simulación de prorrateo"}</button>
+      {showSimulation&&<><label>Alcance de la simulación<select value={scope} onChange={e=>changeContext(programId,e.target.value as ProrationScope)}><option value="APPROVED">Sólo presupuestos aprobados</option><option value="WORK">Trabajo · incluye borradores</option></select></label>
+        {message&&<p role="status">{message}</p>}</>}
+    </section>}
     {input&&<>
-      <section className="panel"><h2>Cohortes de la simulación</h2><p>Una revisión vigente por programa, año y semestre de inicio. En trabajo pueden incluirse borradores; en sólo aprobados no.</p>
+      <section className="panel"><h2>Cohortes de la simulación</h2><p>Vista de trabajo con las revisiones elegibles para el alcance seleccionado. En el consolidado con respaldo VRAF no se aplican estos ajustes.</p>
         {input.budgets.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Cohorte</th><th>Inicio</th><th>Versión académica</th><th>Revisión</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{input.budgets.map(b=><tr key={b.id}><td>{b.cohortName}</td><td>{b.startYear}-{b.startSemester}S</td><td>{b.programVersionLabel}</td><td>R{b.version}</td><td><StatusBadge status={b.status}/></td><td><button className="text-button" type="button" disabled={!calculation.result} onClick={()=>exportXlsx(b.id)}>Excel prorrateado</button></td></tr>)}</tbody></table></div>:<p>No hay presupuestos elegibles.</p>}
         {!!input.excluded.length&&<div className="notice warning"><strong>Revisiones o registros coincidentes excluidos</strong><p>Se ha seleccionado el registro más reciente de cada inicio. Verifique que no correspondan a cohortes distintas con igual fecha de inicio.</p><ul>{input.excluded.map(b=><li key={b.id}>{b.cohortName} · R{b.version} · {b.status}</li>)}</ul></div>}
         <div className="workspace-actions"><Link className="button secondary" href="/importar-exportar">Cargar cohorte como borrador</Link><button className="button secondary" type="button" disabled={!calculation.result||!input.cohorts.length} onClick={()=>exportXlsx()}>Excel de todas las cohortes</button><button className="button secondary" type="button" disabled={!calculation.result} onClick={exportPlan}>Guardar plan JSON</button><label>Recuperar plan JSON<input type="file" accept=".json,application/json" onChange={e=>void importPlan(e)}/></label></div>
