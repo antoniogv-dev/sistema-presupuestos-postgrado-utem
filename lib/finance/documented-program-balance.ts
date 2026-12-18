@@ -1,14 +1,24 @@
+import type { ProgramType } from "../calculations/types";
 import { operatingAmounts, type StoredMemo } from "./approved-memo-ledger";
 
-export function documentedProgramRows(entries: StoredMemo[]) {
+export const isAcademicProgram = (type: ProgramType) => type === "DOCTORADO" || type === "MAGISTER_ACADEMICO";
+
+export function documentedProgramRows(entries: StoredMemo[], programType: ProgramType) {
+  const academic = isAcademicProgram(programType);
   return entries.flatMap(({ snapshot }) => snapshot.flows.map(flow => {
-    const operating = operatingAmounts(flow);
     const expenses = flow.expensesAsPrinted + flow.centralOverheadOutsideExpenses + flow.facultyOverheadOutsideExpenses;
     const overhead = flow.detail ? flow.detail.central + flow.detail.faculty : null;
-    const includedCarry = flow.carryBasis === "INCLUIDO" ? flow.openingBalance : flow.carryBasis === "EXCLUIDO" ? 0 : null;
+    const printedCarry = flow.carryBasis === "INCLUIDO" ? flow.openingBalance : flow.carryBasis === "EXCLUIDO" ? 0 : null;
+    // Academic yearly amounts do not roll over. If a source explicitly embeds a
+    // balance, remove it from the view without changing the signed source.
+    const academicCarryRemoved = academic ? (printedCarry ?? 0) : 0;
+    const operating = academic
+      ? { income: flow.incomeAsPrinted - academicCarryRemoved, expenses, net: flow.netAsPrinted - academicCarryRemoved }
+      : operatingAmounts(flow);
+    const includedCarry = academic ? 0 : printedCarry;
     return {
       snapshot, flow, year: Number(flow.period.slice(0, 4)),
-      operating, expenses, overhead, costs: overhead === null ? null : expenses - overhead, includedCarry,
+      operating, expenses, overhead, costs: overhead === null ? null : expenses - overhead, includedCarry, academicCarryRemoved,
       rounding: flow.netAsPrinted - (flow.incomeAsPrinted - expenses),
     };
   })).sort((a,b) => a.year-b.year || a.snapshot.startYear-b.snapshot.startYear ||

@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import type { StoredMemo } from "../lib/finance/approved-memo-ledger";
 
 test("abre el consolidado documentado y mantiene la simulación separada", async ({ page }) => {
-  const professional = { id: "mgp", code: "MGP", name: "Gerencia Pública" };
-  const undocumented = { id: "other", code: "OTRO", name: "Programa sin respaldo" };
+  const professional = { id: "mgp", code: "MGP", name: "Gerencia Pública", type: "MAGISTER_PROFESIONAL" };
+  const undocumented = { id: "other", code: "OTRO", name: "Programa sin respaldo", type: "MAGISTER_ACADEMICO" };
+  const doctorate = { id: "docmip", code: "DOCMIP", name: "Doctorado de prueba", type: "DOCTORADO" };
   function memo(startYear: number, academicVersion: string, netAsPrinted: number, openingBalance: number | null): StoredMemo {
     return {
       programName: professional.name, costCenter: null,
@@ -21,10 +22,12 @@ test("abre el consolidado documentado y mantiene la simulación separada", async
   await page.route("**/api/me", route => route.fulfill({ json: { name: "Pruebas", roles: ["GESTOR"] } }));
   await page.route("**/api/budgets", route => route.fulfill({ json: [] }));
   await page.route("**/api/parameters", route => route.fulfill({ json: {} }));
-  await page.route("**/api/programs?includeInactive=1", route => route.fulfill({ json: [professional, undocumented] }));
+  await page.route("**/api/programs?includeInactive=1", route => route.fulfill({ json: [professional, undocumented, doctorate] }));
   await page.route("**/api/presupuestos-historicos?*", route => route.fulfill({ json: {
     entries: new URL(route.request().url()).searchParams.get("program") === "MGP"
-      ? [memo(2026, "7", 417_111, 0), memo(2027, "8", -307_588, null)] : []
+      ? [memo(2026, "7", 417_111, 0), memo(2027, "8", -307_588, null)]
+      : new URL(route.request().url()).searchParams.get("program") === "DOCMIP"
+        ? [memo(2024,"5",-100_000,null),memo(2025,"6",-200_000,null),memo(2026,"7",-300_000,null),memo(2027,"8",-400_000,null)] : []
   } }));
 
   await page.goto("/consolidado-programa?program=mgp");
@@ -45,4 +48,10 @@ test("abre el consolidado documentado y mantiene la simulación separada", async
   await page.getByLabel("Programa", { exact: true }).selectOption("other");
   await expect(page.getByText("Sin flujo respaldado en 2026")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: /Versión 7/ })).toHaveCount(0);
+  await page.getByLabel("Programa", { exact: true }).selectOption("docmip");
+  await page.getByLabel("Ejercicio presupuestario").selectOption("2027");
+  await expect(page.getByText("4 cohortes con respaldo en 2027.")).toBeVisible();
+  await expect(page.getByText(/Resultado documentado del ejercicio/)).toContainText("1.000.000");
+  await expect(page.getByRole("columnheader", { name: "Saldo anterior incluido" })).toHaveCount(0);
+  await expect(page.getByText(/No evaluable sin conocer el arrastre/)).toHaveCount(0);
 });

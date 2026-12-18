@@ -38,7 +38,7 @@ function readPlan(value:unknown):{programId:string;scope:ProrationScope;signatur
 
 export default function ProgramProrationPage(){
   const [budgets,setBudgets]=useState<CohortBudget[]>([]);
-  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name">[]>([]);
+  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name"|"type">[]>([]);
   const [parameters,setParameters]=useState<InstitutionalParameters|null>(null);
   const [programId,setProgramId]=useState("");
   const [scope,setScope]=useState<ProrationScope>("APPROVED");
@@ -58,7 +58,7 @@ export default function ProgramProrationPage(){
         ]);
         if(cancelled)return;
         const items=records.status==="fulfilled"?records.value:[];
-        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name})=>({id,code,name})):[];
+        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name,type})=>({id,code,name,type})):[];
         const requested=new URLSearchParams(window.location.search).get("program");
         setCatalog(catalogItems);
         setBudgets(items);
@@ -130,7 +130,7 @@ export default function ProgramProrationPage(){
       <label>Programa<select aria-label="Programa" value={programId} onChange={e=>changeContext(e.target.value,scope)}><option value="">{loading?"Cargando…":"Seleccione el programa"}</option>{programs.map(p=><option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
       {message&&!program&&<p role="status">{message}</p>}
     </section>
-    {program&&<ProgramMemoReference programCode={program.code} approvedProjectionUrl={hasApprovedProjection?`/consolidado?program=${encodeURIComponent(programId)}`:undefined}/>}
+    {program&&<ProgramMemoReference programCode={program.code} programType={program.type} approvedProjectionUrl={hasApprovedProjection?`/consolidado?program=${encodeURIComponent(programId)}`:undefined}/>}
     {program&&<section className="panel">
       <h2>Simulación de gastos compartidos</h2>
       <p>La simulación no cambia los montos ni los estados aprobados. Los borradores sólo aparecen si se selecciona el alcance de trabajo.</p>
