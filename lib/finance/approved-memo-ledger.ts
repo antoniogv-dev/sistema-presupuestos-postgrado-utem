@@ -1,3 +1,5 @@
+import { memoDetailFields, type MemoLineField } from "./memo-line-fields";
+
 export const MAX_MEMO_JSON_BYTES = 24_000;
 export type CarryBasis = "INCLUIDO" | "EXCLUIDO" | "NO_INFORMADO";
 export const STAFF = [
@@ -21,6 +23,7 @@ export type MemoFlow = {
   centralOverheadOutsideExpenses: number;
   facultyOverheadOutsideExpenses: number;
   detail?: MemoDetail;
+  lineItems?: Partial<Record<MemoLineField, number>>;
 };
 export type MemoSnapshot = {
   programCode: string;
@@ -121,7 +124,16 @@ export function parseMemoSnapshot(value: unknown): MemoSnapshot {
         throw new Error("El desglose supera los egresos del memo.");
       detail = { central, faculty, staff };
     }
-    return { period, incomeAsPrinted, expensesAsPrinted, netAsPrinted, openingBalance, carryBasis, centralOverheadOutsideExpenses, facultyOverheadOutsideExpenses, ...(detail ? { detail } : {}) };
+    let lineItems: MemoFlow["lineItems"];
+    if (f.lineItems !== undefined) {
+      const rawLines = asRecord(f.lineItems, "Partidas detalladas");
+      lineItems = {};
+      for (const field of Object.keys(rawLines).sort()) {
+        if (!memoDetailFields.has(field)) throw new Error("Partida de flujo no admitida: " + field);
+        lineItems[field as MemoLineField] = money(rawLines[field], "Monto de " + field);
+      }
+    }
+    return { period, incomeAsPrinted, expensesAsPrinted, netAsPrinted, openingBalance, carryBasis, centralOverheadOutsideExpenses, facultyOverheadOutsideExpenses, ...(detail ? { detail } : {}), ...(lineItems && Object.keys(lineItems).length ? { lineItems } : {}) };
   }).sort((a,b)=>a.period.localeCompare(b.period));
   return { programCode, programName, startYear, startSemester, academicVersion, memoReference, memoDate, sourceFile, sourceHash, initialStudents, notes, flows };
 }
@@ -136,12 +148,17 @@ export function operatingAmounts(flow: MemoFlow): { income: number; expenses: nu
 /** A supplement may append missing evidence but may never change any recorded amount or detail. */
 export function canAddMemoDetail(prior: MemoSnapshot, proposed: MemoSnapshot) {
   const strip = (snapshot: MemoSnapshot) => ({ ...snapshot, flows: snapshot.flows.map(flow => {
-    const { detail, ...original } = flow;
+    const { detail, lineItems, ...original } = flow;
     void detail;
+    void lineItems;
     return original;
   }) });
   return JSON.stringify(strip(prior)) === JSON.stringify(strip(proposed)) &&
-    prior.flows.every((flow, index) => !flow.detail ||
-      JSON.stringify(flow.detail) === JSON.stringify(proposed.flows[index]?.detail)) &&
-    proposed.flows.some((flow, index) => flow.detail && !prior.flows[index]?.detail);
+    prior.flows.every((flow, index) => {
+      const next = proposed.flows[index];
+      return (!flow.detail || JSON.stringify(flow.detail) === JSON.stringify(next?.detail)) &&
+        Object.entries(flow.lineItems ?? {}).every(([field,value]) => next?.lineItems?.[field as MemoLineField] === value);
+    }) &&
+    proposed.flows.some((flow,index) => (flow.detail && !prior.flows[index]?.detail) ||
+      Object.keys(flow.lineItems ?? {}).some(field => prior.flows[index]?.lineItems?.[field as MemoLineField] === undefined));
 }

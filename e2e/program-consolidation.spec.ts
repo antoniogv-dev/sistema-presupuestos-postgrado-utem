@@ -33,8 +33,8 @@ test("abre el consolidado documentado y mantiene la simulación separada", async
   await page.goto("/consolidado-programa?program=mgp");
   await expect(page.getByRole("heading", { name: "Consolidado anual respaldado por VRAF" })).toBeVisible();
   await expect(page.getByLabel("Ejercicio presupuestario")).toHaveValue("2027");
-  await expect(page.getByRole("rowheader", { name: /2026-1S · Versión 7/ })).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: /2027-1S · Versión 8/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /2026-1S · Versión 7/ })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: /2027-1S · Versión 8/ })).toBeVisible();
   await expect(page.getByText(/Suma de saldos finales impresos/)).toContainText("109.523");
   await expect(page.getByText(/No evaluable sin conocer el arrastre/)).toBeVisible();
   await expect(page.getByLabel("Alcance de la simulación")).toHaveCount(0);
@@ -47,11 +47,11 @@ test("abre el consolidado documentado y mantiene la simulación separada", async
   await expect(page.getByText("Sin flujo respaldado en 2026")).toBeVisible();
   await page.getByLabel("Programa", { exact: true }).selectOption("other");
   await expect(page.getByText("Sin flujo respaldado en 2026")).toBeVisible();
-  await expect(page.getByRole("rowheader", { name: /Versión 7/ })).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: /Versión 7/ })).toHaveCount(0);
   await page.getByLabel("Programa", { exact: true }).selectOption("docmip");
   await page.getByLabel("Ejercicio presupuestario").selectOption("2027");
   await expect(page.getByText("4 cohortes con respaldo en 2027.")).toBeVisible();
   await expect(page.getByText(/Resultado documentado del ejercicio/)).toContainText("1.000.000");
-  await expect(page.getByRole("columnheader", { name: "Saldo anterior incluido" })).toHaveCount(0);
+  await expect(page.getByRole("rowheader", { name: "Arrastre inicial" })).toHaveCount(0);
   await expect(page.getByText(/No evaluable sin conocer el arrastre/)).toHaveCount(0);
 });
