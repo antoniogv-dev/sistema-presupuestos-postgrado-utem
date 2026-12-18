@@ -199,7 +199,14 @@ const v108Migration = await readFile(path.join(root, "migrations/0004_budget_pro
 for (const marker of ['CREATE TABLE "BudgetAnnualOverride"', '"programVersionLabel"', '"scholarshipsEnabled"']) {
   if (!v108Migration.includes(marker)) fail(`0004_budget_professional_parameters.sql: falta ${marker}.`);
 }
-const budgetWorkspaceV108 = (await readFile(path.join(root, "features/budgets/components/BudgetWorkspace.tsx"), "utf8")) + "\n" + (await readFile(path.join(root, "features/budgets/components/AdaptiveCashflowPanel.tsx"), "utf8"));
+const adaptiveCashflowPanel = await readFile(path.join(root, "features/budgets/components/AdaptiveCashflowPanel.tsx"), "utf8");
+const cashflowRowDefinitions = await readFile(path.join(root, "lib/finance/cashflow-rows.ts"), "utf8");
+if (!adaptiveCashflowPanel.includes('from "@/lib/finance/cashflow-rows"') ||
+    !adaptiveCashflowPanel.includes("rows:incomeRows.filter(visible)") ||
+    !adaptiveCashflowPanel.includes("rows:costRows.filter(visible)")) {
+  fail("AdaptiveCashflowPanel.tsx: las partidas compartidas deben seguir visibles en el flujo original.");
+}
+const budgetWorkspaceV108 = [budgetWorkspace, adaptiveCashflowPanel, cashflowRowDefinitions].join("\n");
 for (const marker of [
   "Versión del programa / plan",
   "Revisión interna",
