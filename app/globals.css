@@ -1315,3 +1315,11 @@ html[data-theme="dark"] .app-shell .sidebar .nav-link:hover, html[data-theme="da
 }
 .budget-workspace-tabbed .budget-edit-tabs { border-bottom:1px solid var(--line); padding-bottom:8px; }
 .budget-workspace-tabbed .budget-edit-tabs button[aria-pressed="true"] { border-bottom:3px solid var(--focus); }
+
+/* Conserva la paleta del flujo original: ingresos verdes, egresos azules, subtotales y resultado grises. */
+.documented-flow thead th:not(:first-child) { min-width: 130px; white-space: normal; text-align: right; }
+.documented-flow thead small { display: block; margin-top: .25rem; font-weight: 400; }
+.documented-flow .cashflow-group th { background: transparent; }
+.documented-flow .row-result { background: var(--surface-muted) !important; }
+.documented-flow .documented-total { font-weight: 700; border-inline-start: 1px solid var(--line); }
+.documented-flow .cell-note { display: block; min-width: 110px; max-width: 240px; margin-inline-start: auto; white-space: normal; color: var(--muted); }

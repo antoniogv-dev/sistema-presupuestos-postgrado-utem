@@ -14,13 +14,22 @@ const pair = (s: ReturnType<typeof parse>) => ({snapshot:s,programName:s.program
 describe("Consolidado de memos",()=>{
   it("suma cohortes de distintos ingresos, separa saldo anterior y preserva redondeo",()=>{
     const values=[pair(parse({}, {detail})),pair(parse({startYear:2027,academicVersion:"2"}, {detail,openingBalance:0}))];
-    const annual=documentedYear(documentedProgramRows(values),2027);
+    const annual=documentedYear(documentedProgramRows(values,"MAGISTER_PROFESIONAL"),2027);
     expect(annual).toMatchObject({income:240,expenses:240,overhead:36,costs:204,cash:22,net:2,includedCarry:20,rounding:2});
     expect(annual?.cohortRows).toHaveLength(2);
   });
   it("no inventa overhead ni resultado si falta la base del arrastre",()=>{
-    const annual=documentedYear(documentedProgramRows([pair(parse({}, {openingBalance:null,carryBasis:"NO_INFORMADO"}))]),2027);
+    const annual=documentedYear(documentedProgramRows([pair(parse({}, {openingBalance:null,carryBasis:"NO_INFORMADO"}))],"MAGISTER_PROFESIONAL"),2027);
     expect(annual).toMatchObject({expenses:120,cash:11,overhead:null,costs:null,net:null});
+  });
+  it.each(["DOCTORADO","MAGISTER_ACADEMICO"] as const)("calcula %s sin arrastre aunque el memo no lo informe",type=>{
+    const rows=documentedProgramRows([pair(parse({}, {openingBalance:null,carryBasis:"NO_INFORMADO"}))],type);
+    expect(documentedYear(rows,2027)).toMatchObject({income:130,expenses:120,net:11,includedCarry:0});
+  });
+  it("excluye el saldo informado en un memo académico sin modificar las cifras impresas",()=>{
+    const rows=documentedProgramRows([pair(parse())],"DOCTORADO");
+    expect(rows[0]).toMatchObject({academicCarryRemoved:20,flow:{incomeAsPrinted:130,netAsPrinted:11}});
+    expect(documentedYear(rows,2027)).toMatchObject({income:110,net:-9,includedCarry:0});
   });
   it("sólo permite agregar detalle faltante, no alterar totales ni reemplazar evidencia",()=>{
     const prior=parse(), enriched=parse({}, {detail});
