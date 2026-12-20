@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { proposeStaffAllocation } from "./documented-staff-adjustment";
+import { proposeStaffAllocation } from "@/lib/finance/documented-staff-adjustment";
 
 describe("Ajuste documental de gastos compartidos",()=>{
   const original = [{id:"V1",terms:[1,2] as (1|2)[],original:2100000},{id:"V2",terms:[2] as (1|2)[],original:525000}];
