@@ -22,6 +22,31 @@ export type MemoFlow = {
   facultyOverheadOutsideExpenses: number;
   detail?: MemoDetail;
 };
+export const MEMO_PARAMETERS = {
+  TEACHING_HOURLY: "Valor hora docente",
+  ENROLLMENT_PER_STUDENT: "Matrícula por estudiante",
+  ENROLLMENT_GROSS: "Matrícula informada en el flujo",
+  ENROLLMENT_RECOGNIZED: "Ingreso por matrícula reconocido",
+  TUITION_PER_STUDENT: "Arancel anual por estudiante",
+  PROJECTED_STUDENTS: "Estudiantes proyectados",
+  BAD_DEBT: "Incobrables",
+  CENTRAL_OVERHEAD: "Overhead central",
+  FACULTY_OVERHEAD: "Overhead facultad",
+  DIRECTION: "Dirección del programa",
+  ASSISTANCE: "Asistencia de Dirección",
+  TUTORING: "Tutoría académica",
+  TECHNICAL_SUPPORT: "Apoyo técnico de laboratorio",
+  THESIS_PER_STUDENT: "Honorario de tesis por estudiante",
+  MAINTENANCE_MONTHLY: "Manutención mensual por estudiante",
+  MAINTENANCE_INSTALLMENTS: "Cuotas de manutención",
+} as const;
+export type MemoParameterCode = keyof typeof MEMO_PARAMETERS;
+export type MemoParameter = { code: MemoParameterCode; year: number | null; amount: number; evidence: string };
+export function memoParameterUnit(code: MemoParameterCode): "CLP" | "PERCENT_BP" | "COUNT" {
+  if (code === "BAD_DEBT" || code === "CENTRAL_OVERHEAD" || code === "FACULTY_OVERHEAD") return "PERCENT_BP";
+  if (code === "PROJECTED_STUDENTS" || code === "MAINTENANCE_INSTALLMENTS") return "COUNT";
+  return "CLP";
+}
 export type MemoSnapshot = {
   programCode: string;
   programName: string;
@@ -35,6 +60,7 @@ export type MemoSnapshot = {
   initialStudents: number | null;
   notes: string;
   flows: MemoFlow[];
+  parameters?: MemoParameter[];
 };
 export type StoredMemo = { snapshot: MemoSnapshot; programName: string; costCenter: string | null };
 type RecordObject = Record<string, unknown>;
@@ -123,7 +149,26 @@ export function parseMemoSnapshot(value: unknown): MemoSnapshot {
     }
     return { period, incomeAsPrinted, expensesAsPrinted, netAsPrinted, openingBalance, carryBasis, centralOverheadOutsideExpenses, facultyOverheadOutsideExpenses, ...(detail ? { detail } : {}) };
   }).sort((a,b)=>a.period.localeCompare(b.period));
-  return { programCode, programName, startYear, startSemester, academicVersion, memoReference, memoDate, sourceFile, sourceHash, initialStudents, notes, flows };
+  let parameters: MemoParameter[] | undefined;
+  if (p.parameters !== undefined) {
+    if (!Array.isArray(p.parameters) || p.parameters.length < 1 || p.parameters.length > 80) throw new Error("Parámetros del memo inválidos.");
+    const seen = new Set<string>();
+    parameters = p.parameters.map(value => {
+      const row = asRecord(value, "Parámetro del memo");
+      if (typeof row.code !== "string" || !Object.hasOwn(MEMO_PARAMETERS, row.code))
+        throw new Error("Parámetro del memo no reconocido.");
+      const code = row.code as MemoParameterCode;
+      const year = row.year === null ? null : integer(row.year, "Año del parámetro", startYear, 2099);
+      if (year !== null && !years.has(String(year))) throw new Error("Año del parámetro no informado en el flujo del memo.");
+      const key = `${code}:${year ?? "GENERAL"}`;
+      if (seen.has(key)) throw new Error("Parámetro repetido para el mismo ejercicio.");
+      seen.add(key);
+      const maximum = memoParameterUnit(code) === "CLP" ? LIMIT : 10_000;
+      const amount = integer(row.amount, MEMO_PARAMETERS[code], 0, maximum);
+      return { code, year, amount, evidence: label(row.evidence, "Evidencia del parámetro", 350) };
+    }).sort((a, b) => (a.year ?? 0) - (b.year ?? 0) || a.code.localeCompare(b.code));
+  }
+  return { programCode, programName, startYear, startSemester, academicVersion, memoReference, memoDate, sourceFile, sourceHash, initialStudents, notes, flows, ...(parameters ? { parameters } : {}) };
 }
 
 export function operatingAmounts(flow: MemoFlow): { income: number; expenses: number; net: number } | null {
@@ -135,13 +180,22 @@ export function operatingAmounts(flow: MemoFlow): { income: number; expenses: nu
 
 /** A supplement may append missing evidence but may never change any recorded amount or detail. */
 export function canAddMemoDetail(prior: MemoSnapshot, proposed: MemoSnapshot) {
-  const strip = (snapshot: MemoSnapshot) => ({ ...snapshot, flows: snapshot.flows.map(flow => {
+  const strip = (snapshot: MemoSnapshot) => {
+    const { parameters, ...original } = snapshot;
+    void parameters;
+    return { ...original, flows: snapshot.flows.map(flow => {
     const { detail, ...original } = flow;
     void detail;
     return original;
-  }) });
+  }) };
+  };
+  const parameterKey = (row: MemoParameter) => `${row.code}:${row.year}`;
+  const proposedParameters = new Map((proposed.parameters ?? []).map(row => [parameterKey(row), row]));
   return JSON.stringify(strip(prior)) === JSON.stringify(strip(proposed)) &&
     prior.flows.every((flow, index) => !flow.detail ||
       JSON.stringify(flow.detail) === JSON.stringify(proposed.flows[index]?.detail)) &&
-    proposed.flows.some((flow, index) => flow.detail && !prior.flows[index]?.detail);
+    (prior.parameters ?? []).every(row =>
+      JSON.stringify(row) === JSON.stringify(proposedParameters.get(parameterKey(row)))) &&
+    (proposed.flows.some((flow, index) => flow.detail && !prior.flows[index]?.detail) ||
+      (proposed.parameters?.length ?? 0) > (prior.parameters?.length ?? 0));
 }

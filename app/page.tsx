@@ -81,8 +81,8 @@ export default function HomePage() {
         <div className="panel-title"><div><span className="panel-kicker">ACTIVIDAD</span><h2>Presupuestos recientes</h2><p>Seguimiento de las últimas cohortes persistidas en Cloudflare D1.</p></div><Link href="/presupuestos">Ver todos</Link></div>
         <div className="table-wrap"><table className="data-table"><thead><tr><th>Programa y cohorte</th><th>Periodo</th><th>Estado</th><th>Versión</th><th className="numeric">Resultado final</th></tr></thead><tbody>
           {recent.length ? recent.map((budget) => {
-            const result = calculateBudget(budget, parameters);
-            return <tr key={budget.id}><td><Link href={`/presupuestos?budget=${encodeURIComponent(budget.id)}`}><strong>{budget.program.code}</strong></Link><small>{budget.cohortName}</small></td><td>{budget.startYear}-{budget.startSemester} · {budget.durationSemesters} sem.</td><td><StatusBadge status={budget.status} /></td><td>Versión {budget.programVersionLabel}<small>Revisión R{budget.version}</small></td><td className={`numeric ${result.finalAccumulatedFlow >= 0 ? "positive-text" : "negative-text"}`}>{formatCLP(result.finalAccumulatedFlow)}</td></tr>;
+            const final = budget.officialMemo?.flows.at(-1)?.netAsPrinted ?? calculateBudget(budget, parameters).finalAccumulatedFlow;
+            return <tr key={budget.id}><td><Link href={`/presupuestos?budget=${encodeURIComponent(budget.id)}`}><strong>{budget.program.code}</strong></Link><small>{budget.cohortName}</small></td><td>{budget.startYear}-{budget.startSemester} · {budget.durationSemesters} sem.</td><td><StatusBadge status={budget.status} /></td><td>Versión {budget.programVersionLabel}<small>Revisión R{budget.version}</small></td><td className={`numeric ${final >= 0 ? "positive-text" : "negative-text"}`}>{formatCLP(final)}</td></tr>;
           }) : <tr><td colSpan={5}>{loading ? "Cargando presupuestos…" : "No existen presupuestos registrados."}</td></tr>}
         </tbody></table></div>
       </section>
