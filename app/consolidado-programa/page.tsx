@@ -38,7 +38,7 @@ function readPlan(value:unknown):{programId:string;scope:ProrationScope;signatur
 
 export default function ProgramProrationPage(){
   const [budgets,setBudgets]=useState<CohortBudget[]>([]);
-  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name">[]>([]);
+  const [catalog,setCatalog]=useState<Pick<ApiProgram,"id"|"code"|"name"|"type">[]>([]);
   const [parameters,setParameters]=useState<InstitutionalParameters|null>(null);
   const [programId,setProgramId]=useState("");
   const [scope,setScope]=useState<ProrationScope>("WORK");
@@ -57,7 +57,7 @@ export default function ProgramProrationPage(){
         ]);
         if(cancelled)return;
         const items=records.status==="fulfilled"?records.value:[];
-        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name})=>({id,code,name})):[];
+        const catalogItems=programRecords.status==="fulfilled"?programRecords.value.map(({id,code,name,type})=>({id,code,name,type})):[];
         const requested=new URLSearchParams(window.location.search).get("program");
         setCatalog(catalogItems);
         setBudgets(items);
@@ -129,7 +129,7 @@ export default function ProgramProrationPage(){
       <p><Link href={`/consolidado?program=${encodeURIComponent(programId)}`}>Consultar consolidado vigente (regla histórica)</Link></p>
     </section>
     {message&&<div className="notice info" role="status"><p>{message}</p></div>}
-    <ProgramMemoReference programCode={programs.find(p=>p.id===programId)?.code??""}/>
+    <ProgramMemoReference programCode={programs.find(p=>p.id===programId)?.code??""} programType={programs.find(p=>p.id===programId)?.type}/>
     {input&&<>
       <section className="panel"><h2>Cohortes de la simulación</h2><p>Una revisión vigente por programa, año y semestre de inicio. En trabajo pueden incluirse borradores; en sólo aprobados no.</p>
         {input.budgets.length?<div className="table-wrap"><table className="data-table"><thead><tr><th>Cohorte</th><th>Inicio</th><th>Versión académica</th><th>Revisión</th><th>Estado</th><th>Acción</th></tr></thead><tbody>{input.budgets.map(b=><tr key={b.id}><td>{b.cohortName}</td><td>{b.startYear}-{b.startSemester}S</td><td>{b.programVersionLabel}</td><td>R{b.version}</td><td><StatusBadge status={b.status}/></td><td><button className="text-button" type="button" disabled={!calculation.result} onClick={()=>exportXlsx(b.id)}>Excel prorrateado</button></td></tr>)}</tbody></table></div>:<p>No hay presupuestos elegibles.</p>}

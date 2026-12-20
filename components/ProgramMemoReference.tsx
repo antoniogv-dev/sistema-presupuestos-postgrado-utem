@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { DocumentedStaffAdjustment } from "./DocumentedStaffAdjustment";
+import type { ProgramType } from "@/lib/calculations/types";
 import { useEffect, useState } from "react";
 import { formatCLP } from "@/lib/calculations/currency";
 import { STAFF, type StoredMemo } from "@/lib/finance/approved-memo-ledger";
@@ -13,7 +15,7 @@ const cohort = ({snapshot}: ReturnType<typeof documentedProgramRows>[number]) =>
 const rowKey = ({snapshot,flow}: ReturnType<typeof documentedProgramRows>[number]) =>
   JSON.stringify([snapshot.startYear,snapshot.startSemester,snapshot.academicVersion,flow.period]);
 
-export function ProgramMemoReference({ programCode }: { programCode: string }) {
+export function ProgramMemoReference({ programCode, programType }: { programCode: string; programType?: ProgramType }) {
   const [result, setResult] = useState<Result>();
   const [year, setYear] = useState<number>();
   useEffect(() => {
@@ -54,16 +56,22 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
         <p><strong>Resultado del ejercicio sin arrastre: {money(totals.net)}</strong>
           {totals.net !== null ? (totals.net < 0 ? " · Déficit" : totals.net > 0 ? " · Superávit" : " · Equilibrio") : " · No evaluable sin conocer el arrastre"}.
           Flujo final según los memos: <strong>{money(totals.cash)}</strong>.</p>
-        <h3>Cohortes incluidas en el ejercicio</h3>
+        <h3>Flujo anual de las cohortes</h3>
         <div className="table-wrap"><table className="data-table">
-          <thead><tr><th scope="col">Cohorte y respaldo</th><th scope="col">{useMemoIncome ? "Ingresos según memo" : "Ingresos del ejercicio"}</th><th scope="col">Costos sin overhead</th><th scope="col">Overhead</th><th scope="col">Egresos totales</th><th scope="col">Resultado sin arrastre</th><th scope="col">Saldo anterior incluido</th><th scope="col">Flujo final según memo</th></tr></thead>
-          <tbody>{totals.cohortRows.map(row => <tr key={rowKey(row)}>
-            <th scope="row">{cohort(row)} · Memo {row.snapshot.memoReference}</th>
-            {[useMemoIncome ? row.flow.incomeAsPrinted : row.operating?.income,row.costs,row.overhead,row.expenses,row.operating?.net,row.includedCarry,row.flow.netAsPrinted].map((v,i)=><td key={i} className="numeric">{money(v)}</td>)}
+          <thead><tr><th scope="col">Partida</th>{totals.cohortRows.map(row=><th key={rowKey(row)} scope="col">{cohort(row)}<br/>Memo {row.snapshot.memoReference}</th>)}<th scope="col">Total {selected}</th></tr></thead>
+          <tbody>{[
+            [useMemoIncome ? "Ingresos según memo" : "Ingresos del ejercicio",useMemoIncome ? printedIncome : totals.income,(row:typeof rows[number])=>useMemoIncome?row.flow.incomeAsPrinted:row.operating?.income,"income"],
+            ["Costos sin overhead",totals.costs,(row:typeof rows[number])=>row.costs,"cost"],
+            ["Overhead",totals.overhead,(row:typeof rows[number])=>row.overhead,"cost"],
+            ["Egresos totales",totals.expenses,(row:typeof rows[number])=>row.expenses,"cost"],
+            ["Resultado sin arrastre",totals.net,(row:typeof rows[number])=>row.operating?.net,"result"],
+            ["Saldo anterior incluido",totals.includedCarry,(row:typeof rows[number])=>row.includedCarry,""],
+            ["Flujo final según memo",totals.cash,(row:typeof rows[number])=>row.flow.netAsPrinted,"result"],
+          ].map(([label,total,get,group])=><tr key={String(label)} data-memo-flow={String(group)}>
+            <th scope="row">{String(label)}</th>
+            {totals.cohortRows.map(row=><td className="numeric" key={rowKey(row)}>{money(typeof get==="function"?get(row):null)}</td>)}
+            <td className="numeric"><strong>{money(typeof total==="number"?total:null)}</strong></td>
           </tr>)}</tbody>
-          <tfoot><tr><th scope="row">Total {selected}</th>
-            {[useMemoIncome ? printedIncome : totals.income,totals.costs,totals.overhead,totals.expenses,totals.net,totals.includedCarry,totals.cash].map((v,i)=><td key={i} className="numeric"><strong>{money(v)}</strong></td>)}
-          </tr></tfoot>
         </table></div>
         {useMemoIncome && <p>Se muestran los ingresos impresos en los memorándums. No se calcula el resultado sin arrastre si ese dato no está documentado.</p>}
         {!!totals.rounding && <p>El resultado conserva la suma de los flujos impresos por VRAF. Diferencia frente a restar los totales: {money(totals.rounding)}.</p>}
@@ -79,6 +87,7 @@ export function ProgramMemoReference({ programCode }: { programCode: string }) {
             </td>)}<td>{shared === parts.length && shared > 1 ? "Prorrateo documentado entre las cohortes mostradas" : shared > 0 ?
               "Prorrateo documentado en parte; no homologar los montos" : "No se acredita reparto entre estas cohortes"}</td></tr>;
           })}</tbody></table></div> : <p>Los registros conservan sus totales, pero aún no tienen un desglose cotejado de estas partidas.</p>}
+        <DocumentedStaffAdjustment key={programCode+":"+selected} rows={totals.cohortRows} year={selected!} programCode={programCode} programType={programType}/>
       </>}
     {shown?.entries.filter(({ snapshot }) => snapshot.notes).map(({ snapshot }) =>
       <p key={JSON.stringify([snapshot.startYear, snapshot.startSemester, snapshot.academicVersion])}><strong>Memo {snapshot.memoReference}:</strong> {snapshot.notes}</p>)}
