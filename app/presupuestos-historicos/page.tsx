@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ChangeEvent } from "react";
+import { VrafMemoParameters } from "@/components/VrafMemoParameters";
 import { AppShell } from "@/components/AppShell";
 import { PageHeader } from "@/components/PageHeader";
 import { responseBody } from "@/lib/mappers/budget-api";
@@ -99,6 +100,7 @@ export default function ApprovedMemosPage() {
         <h3>{candidate.programCode} · {candidate.programName} · {candidate.startYear}-{candidate.startSemester}S · Versión {candidate.academicVersion}</h3>
         <p>Respaldo: {candidate.sourceFile}. Matrícula inicial: {candidate.initialStudents ?? "No informada"}.</p>
         <MemoTable snapshot={candidate}/>
+        <VrafMemoParameters parameters={candidate.parameters}/>
         <label><input type="checkbox" checked={documentReviewed} disabled={saving}
           onChange={(e) => setDocumentReviewed(e.target.checked)}/> Cotejé las cifras con el memo firmado y confirmé cuál versión está vigente.</label>
         <div><button type="button" className="button primary" disabled={!documentReviewed || saving} onClick={() => void register()}>
@@ -115,6 +117,7 @@ export default function ApprovedMemosPage() {
         <p>Centro de costo del programa: {costCenter ?? "No informado"}. Respaldo: {snapshot.sourceFile}.</p>
         <p>Matrícula inicial: {snapshot.initialStudents ?? "No informada"}. {snapshot.notes}</p>
         <MemoTable snapshot={snapshot}/>
+        <VrafMemoParameters parameters={snapshot.parameters}/>
       </details>)}
     </section>
   </div></AppShell>;

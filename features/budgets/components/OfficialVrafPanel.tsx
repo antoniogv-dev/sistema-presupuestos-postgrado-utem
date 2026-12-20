@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { VrafMemoParameters } from "@/components/VrafMemoParameters";
 import { formatCLP } from "@/lib/calculations/currency";
 import { responseBody } from "@/lib/mappers/budget-api";
 import type { MemoSnapshot } from "@/lib/finance/approved-memo-ledger";
@@ -57,6 +58,8 @@ export function OfficialVrafPanel({ budgetId, approved, canApply, onApplied }: {
         <td>{f.openingBalance === null ? "No informado" : formatCLP(f.openingBalance)}{f.carryBasis === "INCLUIDO" ? " (incluido)" : ""}</td>
         <td>{formatCLP(f.netAsPrinted)}</td></tr>)}</tbody>
     </table></div>
+    <h3>Parámetros del memo</h3>
+    <VrafMemoParameters parameters={memo.parameters} />
     {!approved && <div className="workspace-actions">
       <label><input type="checkbox" checked={reviewed} onChange={e => setReviewed(e.target.checked)} disabled={saving}/>
         Cotejé el memo firmado, la cohorte y la versión vigente.

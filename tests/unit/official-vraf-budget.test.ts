@@ -3,7 +3,7 @@ import { memoMatchesCohort, readAppliedMemo, VRAF_REVISION_KIND } from "../../li
 import { consolidateBudgets } from "../../lib/calculations/consolidation";
 import { institutionalParameters } from "../../lib/demo-data";
 import type { CohortBudget } from "../../lib/calculations/types";
-import type { MemoSnapshot } from "../../lib/finance/approved-memo-ledger";
+import { canAddMemoDetail, parseMemoSnapshot, type MemoSnapshot } from "../../lib/finance/approved-memo-ledger";
 
 const identity = { programCode: "PILOTO", startYear: 2027, startSemester: 1 as const, academicVersion: "2" };
 const memo: MemoSnapshot = {
@@ -23,6 +23,20 @@ describe("flujo oficial VRAF aplicado", () => {
     expect(memoMatchesCohort(memo, { ...identity, academicVersion: "02" })).toBe(true);
     expect(() => readAppliedMemo({ kind: VRAF_REVISION_KIND, memo }, { ...identity, startSemester: 2 })).toThrow("identidad");
     expect(readAppliedMemo({ kind: VRAF_REVISION_KIND, memo }, identity)?.memoReference).toBe("5/2026");
+  });
+
+  it("permite añadir parámetros al mismo memo sin cambiar totales, huella ni valores previos", () => {
+    const detailed = parseMemoSnapshot({ ...memo, parameters: [
+      { code: "ENROLLMENT_PER_STUDENT", year: 2027, amount: 100, evidence: "Precio unitario." },
+      { code: "ENROLLMENT_RECOGNIZED", year: 2027, amount: 0, evidence: "No incluido en el total." },
+    ]});
+    expect(canAddMemoDetail(parseMemoSnapshot(memo), detailed)).toBe(true);
+    expect(canAddMemoDetail(detailed, memo)).toBe(false);
+    expect(canAddMemoDetail(detailed, { ...detailed, parameters: detailed.parameters?.map(row => ({ ...row, amount: 5 })) })).toBe(false);
+    expect(canAddMemoDetail(memo, { ...detailed, sourceHash: "b".repeat(64) })).toBe(false);
+    expect(() => parseMemoSnapshot({ ...memo, parameters: [
+      { code: "TEACHING_HOURLY", year: 2029, amount: 200, evidence: "Fuera del flujo." },
+    ] })).toThrow("Año");
   });
 
   it("consolida los montos impresos, incluye overhead separado una vez y no normaliza costos documentales", () => {
