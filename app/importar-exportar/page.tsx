@@ -226,7 +226,7 @@ export default function ImportExportPage() {
   useEffect(() => { void load(); }, []);
 
   const selected = budgets.find((budget) => budget.id === selectedId);
-  const result = useMemo(() => selected ? calculateBudget(selected, parameters) : null, [selected, parameters]);
+  const result = useMemo(() => selected && !selected.officialMemo ? calculateBudget(selected, parameters) : null, [selected, parameters]);
   const institutional = useMemo(() => buildConsolidationGroups(budgets, parameters).find((group) => group.id === "institutional-approved"), [budgets, parameters]);
   const selectedImportProgram = programs.find((program) => program.id === importProgramId);
   const memoPeriods = useMemo(() => {

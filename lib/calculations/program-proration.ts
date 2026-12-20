@@ -8,7 +8,11 @@ const money = (value:number) => Math.round(value);
 const periodKey = (year:number, semester:number) => `${year}-${semester}S`;
 
 export function programProrationInputs(budgets:CohortBudget[], parameters:InstitutionalParameters, programId:string, scope:ProrationScope) {
-  const selection = selectCohorts(budgets.filter(b=>b.program.id===programId).map(b=>({...b,programId:b.program.id})),scope);
+  // La simulación no vuelve a computar ni a prorratear un flujo documental.
+  const programBudgets=budgets.filter(b=>b.program.id===programId);
+  const key=(b:CohortBudget)=>`${b.startYear}-${b.startSemester}-${b.programVersionLabel}`;
+  const officialKeys=new Set(programBudgets.filter(b=>b.officialMemo&&!b.deletedAt).map(key));
+  const selection = selectCohorts(programBudgets.filter(b=>!officialKeys.has(key(b))).map(b=>({...b,programId:b.program.id})),scope);
   const sources:ProrationSource[]=[];
   const cohorts:ProrationCohort[]=selection.selected.map(b=>{
     const periods=getActivePeriods(b.startYear,b.startSemester,b.durationSemesters);

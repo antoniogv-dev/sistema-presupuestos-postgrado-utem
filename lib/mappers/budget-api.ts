@@ -1,3 +1,4 @@
+import { readAppliedMemo } from "@/lib/finance/official-budget-memo";
 import { getActivePeriods } from "@/lib/calculations/periods";
 import type {
   AccessRole,
@@ -359,6 +360,12 @@ export function toBudget(record: ApiBudgetRecord): CohortBudget {
     durationSemesters: record.durationSemesters,
     initialStudents: record.initialStudents,
     status: budgetStatus(record.status),
+    officialMemo: record.status === "APROBADO" ? readAppliedMemo(record.versions?.[0]?.snapshot, {
+      programCode: record.program.code,
+      startYear: record.startYear,
+      startSemester: record.startSemester,
+      academicVersion: record.programVersionLabel?.trim() || record.program.versionLabel?.trim() || "1",
+    }) : undefined,
     workflowStage: record.workflowStage,
     facultyOverheadRate: numberValue(record.facultyOverheadRate),
     enrollmentRecognitionRate: numberValue(record.enrollmentRecognitionRate),

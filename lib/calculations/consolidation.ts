@@ -1,3 +1,4 @@
+import { documentedAnnualFlows } from "../finance/official-budget-memo";
 import { calculateBudget } from "./budget-engine";
 import { manualItemAmountForYear } from "../finance/cost-engine";
 import type { BudgetItem, BudgetStatus, CohortBudget, DuplicateCostAlert, InstitutionalParameters, ProgramType } from "./types";
@@ -40,7 +41,7 @@ export function budgetsForConsolidationGroup(budgets: CohortBudget[], group: Pic
 
 export function detectPotentialDuplicateCosts(budgets: CohortBudget[], selectedBudgetId?: string): DuplicateCostAlert[] {
   const groups = new Map<string, Array<{ budget: CohortBudget; item: BudgetItem }>>();
-  for (const budget of budgets.filter((candidate) => !candidate.deletedAt && candidate.alertPotentialDuplicates)) {
+  for (const budget of budgets.filter((candidate) => !candidate.deletedAt && !candidate.officialMemo && candidate.alertPotentialDuplicates)) {
     for (const item of budget.manualItems) {
       const key = `${budget.program.id}|${item.year}|${item.category}|${normalizedName(item.name)}`;
       const current = groups.get(key) ?? [];
@@ -67,12 +68,12 @@ export function detectPotentialDuplicateCosts(budgets: CohortBudget[], selectedB
 
 export function consolidateBudgets(budgets: CohortBudget[], parameters: InstitutionalParameters): ConsolidatedYear[] {
   const activeBudgets = budgets.filter((budget) => !budget.deletedAt);
-  const calculated = activeBudgets.map((budget) => ({ budget, result: calculateBudget(budget, parameters) }));
-  const years = [...new Set(calculated.flatMap(({ result }) => result.years))].sort((a, b) => a - b);
+  const calculated = activeBudgets.map((budget) => ({ budget, flows: documentedAnnualFlows(budget) ?? calculateBudget(budget, parameters).annualFlows }));
+  const years = [...new Set(calculated.flatMap(({ flows }) => flows.map(flow => flow.year)))].sort((a, b) => a - b);
 
   return years.map((year) => {
-    const entries = calculated.flatMap(({ budget, result }) => {
-      const flow = result.annualFlows.find((candidate) => candidate.year === year);
+    const entries = calculated.flatMap(({ budget, flows }) => {
+      const flow = flows.find((candidate) => candidate.year === year);
       return flow ? [{ budget, flow }] : [];
     });
     const grossIncome = sum(entries.map(({ flow }) => flow.totalIncome));
@@ -87,7 +88,7 @@ export function consolidateBudgets(budgets: CohortBudget[], parameters: Institut
     ];
     const automaticGroups = new Map<string, number[]>();
     for (const { budget, flow } of entries) {
-      if (!budget.normalizeSharedCosts) continue;
+      if (budget.officialMemo || !budget.normalizeSharedCosts) continue;
       const manualIncluded = sum(budget.manualItems
         .filter((item) => automaticCategories.includes(item.category))
         .map((item) => manualItemAmountForYear(item, budget, year)));
@@ -100,7 +101,7 @@ export function consolidateBudgets(budgets: CohortBudget[], parameters: Institut
 
     const manualGroups = new Map<string, number[]>();
     for (const { budget } of entries) {
-      if (!budget.normalizeSharedCosts) continue;
+      if (budget.officialMemo || !budget.normalizeSharedCosts) continue;
       for (const item of budget.manualItems.filter((candidate) => candidate.costType === "Compartido con otras cohortes")) {
         const amount = manualItemAmountForYear(item, budget, year);
         if (amount <= 0) continue;
@@ -113,7 +114,7 @@ export function consolidateBudgets(budgets: CohortBudget[], parameters: Institut
     const manualAvoided = sum([...manualGroups.values()].map((amounts) => Math.max(0, sum(amounts) - Math.max(...amounts))));
     const duplicateAvoided = automaticAvoided + manualAvoided;
     const normalizedExpenses = grossExpenses - duplicateAvoided;
-    return { year, grossIncome, grossExpenses, normalizedExpenses, duplicateAvoided, netFlow: grossIncome - normalizedExpenses };
+    return { year, grossIncome, grossExpenses, normalizedExpenses, duplicateAvoided, netFlow: sum(entries.map(({ budget, flow }) => budget.officialMemo ? flow.netFlow : flow.totalIncome - flow.totalExpenses)) + duplicateAvoided };
   });
 }
 

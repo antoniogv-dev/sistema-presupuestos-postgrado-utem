@@ -1,3 +1,5 @@
+import type { MemoSnapshot } from "../finance/approved-memo-ledger";
+
 export type ProgramType = "DOCTORADO" | "MAGISTER_ACADEMICO" | "MAGISTER_PROFESIONAL" | "OTRO";
 export type SemesterNumber = 1 | 2;
 export type BudgetStatus = "Borrador" | "En revisión" | "Observado" | "Aprobado" | "Reemplazado";
@@ -302,6 +304,7 @@ export interface SharedCourseEconomyRule {
 }
 
 export interface CohortBudget {
+  officialMemo?: MemoSnapshot;
   id: string;
   program: Program;
   cohortName: string;

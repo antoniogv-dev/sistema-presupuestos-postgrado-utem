@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { OfficialVrafPanel } from "./OfficialVrafPanel";
 import { AdaptiveCashflowPanel } from "./AdaptiveCashflowPanel";
 import { StatusBadge } from "@/components/StatusBadge";
 import { calculateBudget, defaultAnnualOverrideForYear, effectiveBadDebtRate, hydrateAnnualOverrides, manualItemAmountForYear, overheadApplies, programTypeParameters, resolvedAnnualOverrideForYear, tuitionForProgramYear } from "@/lib/calculations/budget-engine";
@@ -859,6 +860,8 @@ export function BudgetWorkspace() {
       </div>
       <div className="workspace-actions"><button className="button primary" type="button" disabled={!editable || saving || blockingIntegrityIssues.length > 0} onClick={() => void saveBudget()}>{saving ? "Guardando…" : "Guardar cambios"}</button><button className="button secondary" type="button" disabled={!canCreate(roles)} onClick={() => void createBudget()}>Nuevo presupuesto</button><Link className="button secondary" href="/importar-exportar">Importar presupuesto</Link></div>
     </section>
+    <OfficialVrafPanel key={`${budget.id}:${budget.version}`} budgetId={budget.id} approved={budget.officialMemo} canApply={!dirty && !loading && (roles.includes("APROBADOR") || roles.includes("ADMIN"))} onApplied={() => load(budget.id)} />
+    {!budget.officialMemo && <>{/* La proyección nunca se presenta como el presupuesto oficial. */}
     <div className="budget-edit-tabs" role="group" aria-label="Secciones del presupuesto">
       {([{id:"income",label:"Matrícula, arancel e ingresos"},{id:"costs",label:"Costos"},{id:"flow",label:"Flujo y prorrateo"},{id:"review",label:"Revisión"}] as const).map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} aria-controls={`budget-tab-${item.id}`} className={`button ${tab === item.id ? "primary" : "secondary"}`} onClick={() => setTab(item.id)}>{item.label}</button>)}
     </div>
@@ -1209,6 +1212,7 @@ export function BudgetWorkspace() {
     </section>
     <section className="panel"><SectionHeading number="11" id="workflow" title="Revisión y aprobación" description="Gestión → V°B° → Aprobación, con historial auditable y aviso por correo." /><div className="workflow-actions">{workflowActions.length ? workflowActions.map((transition) => <button key={transition.action} className="button primary" type="button" disabled={dirty || blockingIntegrityIssues.length > 0} onClick={() => void openMailDialog(transition.action)}>{actionLabels[transition.action]}</button>) : <span>No hay acciones disponibles para el rol y etapa actuales.</span>}</div></section>
     </div>
+    </>}
     {mailDialog ? <div className="modal-backdrop" role="presentation"><div className="modal-card" role="dialog" aria-modal="true"><h3>{mailDialog.title}</h3><p>Seleccione a quién avisar. El correo identifica programa, cohorte, revisión y estado del presupuesto.</p><label>Destinatario<select value={recipientMode} onChange={(event) => { const value = event.target.value; setRecipientMode(value); if (value === "OTROS") { setRecipientEmail(""); setRecipientName(""); } else { const found = recipients.find((item) => item.email === value); setRecipientEmail(value); setRecipientName(found?.name ?? ""); } }}>{recipients.map((item) => <option key={item.id} value={item.email}>{item.name} · {item.email}</option>)}<option value="OTROS">Otros</option></select></label>{recipientMode === "OTROS" ? <><label>Correo<input type="email" value={recipientEmail} onChange={(event) => setRecipientEmail(event.target.value)} /></label><label>Nombre (opcional)<input value={recipientName} onChange={(event) => setRecipientName(event.target.value)} /></label></> : null}<label>Comentario<textarea value={mailComment} onChange={(event) => setMailComment(event.target.value)} rows={4} /></label><div className="workspace-actions"><button className="button secondary" onClick={() => setMailDialog(null)}>Cancelar</button><button className="button primary" disabled={!recipientEmail.trim()} onClick={() => void confirmMailAction()}>{mailDialog.action ? "Registrar y preparar aviso" : "Preparar correo"}</button></div></div></div> : null}
   </div>;
 }
